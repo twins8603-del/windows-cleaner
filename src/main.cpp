@@ -173,12 +173,15 @@ static void updatePlayer(float dt){
  float drag=surface==ASPHALT?0.48f:surface==GRAVEL?2.8f:5.0f;
  player.speed-=player.speed*drag*dt*0.035f;
  if(!throttle&&!brake)player.speed-=player.speed*0.22f*dt;
- player.speed=clampf(player.speed,-13,maxSpeed);\n // Mild stability control reduces snap-spin without removing player control.\n if(!handbrake && fabsf(player.speed)>8.0f)player.slip*=std::max(0.0f,1.0f-1.7f*dt);
+ player.speed=clampf(player.speed,-13,maxSpeed);
+ // Mild stability control reduces snap-spin without removing player control.
+ if(!handbrake && fabsf(player.speed)>8.0f)player.slip*=std::max(0.0f,1.0f-1.7f*dt);
  float speedFactor=clampf(fabsf(player.speed)/34.0f,0.12f,1.25f);
  float steeringResponse=(mode==ARCADE?2.35f:mode==BALANCED?1.95f:1.5f);
  float desiredSteer=steer*steeringResponse*speedFactor*(handbrake?1.45f:1.0f)*grip;
  player.steer+=(desiredSteer-player.steer)*clampf(dt*(handbrake?5.0f:8.0f),0,1);
- float yawRate=player.steer*(0.24f+fabsf(player.speed)*0.019f);\n yawRate=clampf(yawRate,-1.65f,1.65f);
+ float yawRate=player.steer*(0.24f+fabsf(player.speed)*0.019f);
+ yawRate=clampf(yawRate,-1.65f,1.65f);
  player.yaw+=yawRate*dt*(player.speed>=0?1.0f:-1.0f);
  player.slip+=((handbrake?steer*0.75f:0.0f)-player.slip)*clampf(dt*(handbrake?3.8f:5.0f),0,1);
  player.yaw+=player.slip*dt*clampf(fabsf(player.speed)/22,0,1);
@@ -193,7 +196,8 @@ static void updatePlayer(float dt){
  float radial=trackRadius(player.p);
  if(radial>1.02f){player.speed*=1.0f-(radial>1.22f?1.3f:0.52f)*dt;player.damage=clampf(player.damage+(radial>1.24f?2.0f:0.35f)*dt,0,100);}
  if(radial>1.31f){Vector3 inward=normXZ({-player.p.x,0,-player.p.z});player.p=vadd(player.p,vmul(inward,(radial-1.31f)*12*dt));player.speed*=0.88f;}
- for(auto& c:rivals)collideCars(player,c);\n for(size_t i=0;i<rivals.size();i++)for(size_t j=i+1;j<rivals.size();j++)collideCars(rivals[i],rivals[j]);
+ for(auto& c:rivals)collideCars(player,c);
+ for(size_t i=0;i<rivals.size();i++)for(size_t j=i+1;j<rivals.size();j++)collideCars(rivals[i],rivals[j]);
  float angle=trackAngle(player.p);float progress=angle;if(progress<0)progress+=2*URW_PI;
  if(lastProgress>5.7f&&progress<0.45f){currentLap++;float lap=raceTime-lapStart;if(lap>8&&(bestLap==0||lap<bestLap))bestLap=lap;lapStart=raceTime;if(currentLap>totalLaps)screen=FINISH;}
  lastProgress=progress;
@@ -217,7 +221,8 @@ static void drawHUD(){
  DrawRectangle(44,160,220,9,Color{42,53,65,255});DrawRectangle(44,160,(int)(220*player.nitro/100),9,Color{31,168,255,255});
  DrawText("NITRO",274,155,12,SKYBLUE);
  DrawRectangle(SW-310,20,286,75,Fade(BLACK,0.65f));
- DrawText(mode==ARCADE?"ARCADE":mode==BALANCED?"BALANCED":"SIMULATION",SW-290,34,18,WHITE);\n DrawText(nightMode?"NIGHT RACE":"DAY RACE",SW-290,76,13,SKYBLUE);
+ DrawText(mode==ARCADE?"ARCADE":mode==BALANCED?"BALANCED":"SIMULATION",SW-290,34,18,WHITE);
+ DrawText(nightMode?"NIGHT RACE":"DAY RACE",SW-290,76,13,SKYBLUE);
  DrawText(surfaceAt(player.p)==ASPHALT?"ASPHALT":surfaceAt(player.p)==GRAVEL?"GRAVEL":"GRASS",SW-290,62,15,GOLD);
  drawMiniMap();
  DrawText("WASD DRIVE   SPACE DRIFT   SHIFT NITRO   C CAMERA   M MAP   N NIGHT",SW/2-350,SH-35,15,WHITE);
@@ -271,7 +276,8 @@ int main(){
    DrawText("ENHANCED EDITION  -  DRIVE BEYOND THE LIMIT",SW/2-310,302,22,LIGHTGRAY);
    DrawRectangleRounded({SW/2-230,390,460,65},0.18f,12,Color{16,125,194,255});DrawText("ENTER  -  START RACE",SW/2-170,408,26,WHITE);
    DrawText("1 ARCADE     2 BALANCED     3 SIMULATION",SW/2-245,490,21,WHITE);
-   DrawText("RACE FEATURES: AI RIVALS  /  DRIFT PHYSICS  /  NITRO  /  DAMAGE",SW/2-340,550,18,SKYBLUE);\n   DrawText("3 CAMERA VIEWS  -  MINIMAP  -  3 HANDLING PRESETS",SW/2-285,582,18,LIGHTGRAY);
+   DrawText("RACE FEATURES: AI RIVALS  /  DRIFT PHYSICS  /  NITRO  /  DAMAGE",SW/2-340,550,18,SKYBLUE);
+   DrawText("3 CAMERA VIEWS  -  MINIMAP  -  3 HANDLING PRESETS",SW/2-285,582,18,LIGHTGRAY);
    DrawText("CHASE CAMERA  /  COCKPIT CAMERA  /  OVERHEAD MAP",SW/2-260,618,17,Color{194,213,228,255});
    DrawText("TIP: BRAKE BEFORE CORNERS, THEN ACCELERATE OUT",SW/2-270,650,17,GOLD);
    if(IsKeyPressed(KEY_ONE))mode=ARCADE;if(IsKeyPressed(KEY_TWO))mode=BALANCED;if(IsKeyPressed(KEY_THREE))mode=SIMULATION;
