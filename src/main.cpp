@@ -1,125 +1,250 @@
 #include "raylib.h"
+#include "rlgl.h"
 #include <algorithm>
 #include <cmath>
-#include <string>
 #include <vector>
 
 static constexpr int SW=1440, SH=900;
-static constexpr float PI=3.14159265f;
-static float clampf(float v,float a,float b){return std::max(a,std::min(b,v));}
-static Vector3 add(Vector3 a,Vector3 b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
-static Vector3 scale(Vector3 a,float s){return {a.x*s,a.y*s,a.z*s};}
+static constexpr float PI=3.14159265f, RX=68.0f, RZ=47.0f, ROAD=15.0f;
+static float clampf(float v,float lo,float hi){return std::max(lo,std::min(hi,v));}
 static float wrap(float a){while(a>PI)a-=2*PI;while(a<-PI)a+=2*PI;return a;}
-struct Car { Vector3 p{}; float yaw=0,speed=0,steer=0,lap=0; Color color=BLUE; bool ai=false; float skill=1; };
-enum Screen { TITLE, RACING, PAUSED, FINISH };
-enum DriveMode { ARCADE, BALANCED, SIM };
-static Screen screen=TITLE; static DriveMode mode=BALANCED;
-static Car player; static std::vector<Car> rivals; static int cameraMode=0, raceType=0;
-static float raceTime=0, countdown=3, bestLap=0, lapStart=0; static int currentLap=1, totalLaps=3;
-static const float RX=58, RZ=38, ROAD=13;
-static Vector3 trackPoint(float a,float lane=0){float x=RX*cosf(a),z=RZ*sinf(a);float nx=cosf(a),nz=sinf(a);return {x+nx*lane,0.35f,z+nz*lane};}
-static float angleAt(Vector3 p){return atan2f(p.z/RZ,p.x/RX);}
-static void drawCar(const Car& c,bool hero=false){
-  Vector3 pos=c.p; pos.y+=0.85f;
-  rlPushMatrix(); rlTranslatef(pos.x,pos.y,pos.z); rlRotatef(-c.yaw*RAD2DEG,0,1,0);
-  DrawCubeV({0,0,0},{2.2f,0.85f,4.2f},c.color);
-  DrawCubeV({0,0.62f,-0.25f},{1.65f,0.65f,2.0f},hero?SKYBLUE:Color{35,42,52,255});
-  DrawCubeV({-0.72f,-0.28f,1.35f},{0.42f,0.5f,0.75f},BLACK);
-  DrawCubeV({0.72f,-0.28f,1.35f},{0.42f,0.5f,0.75f},BLACK);
-  DrawCubeV({-0.72f,-0.28f,-1.35f},{0.42f,0.5f,0.75f},BLACK);
-  DrawCubeV({0.72f,-0.28f,-1.35f},{0.42f,0.5f,0.75f},BLACK);
-  DrawCubeV({-0.72f,0.15f,-2.08f},{0.32f,0.18f,0.08f},RED);
-  DrawCubeV({0.72f,0.15f,-2.08f},{0.32f,0.18f,0.08f},RED);
-  rlPopMatrix();
+static Vector3 vadd(Vector3 a,Vector3 b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
+static Vector3 vmul(Vector3 a,float s){return {a.x*s,a.y*s,a.z*s};}
+static float len2(Vector3 a){return a.x*a.x+a.z*a.z;}
+static float lengthXZ(Vector3 a){return sqrtf(len2(a));}
+static Vector3 normXZ(Vector3 a){float l=lengthXZ(a);return l>0.0001f?vmul(a,1/l):Vector3{0,0,0};}
+
+enum Screen{TITLE,RACING,PAUSED,FINISH};
+enum DriveMode{ARCADE,BALANCED,SIMULATION};
+enum Surface{ASPHALT,GRASS,GRAVEL};
+struct Car{
+ Vector3 p{}; float yaw=0,speed=0,steer=0,slip=0,rpm=900,nitro=100;
+ float damage=0; int gear=1; Color color=BLUE; bool ai=false; float skill=1;
+};
+struct Particle{Vector3 p{},v{};float life=0,size=0;Color color=WHITE;};
+static Screen screen=TITLE;static DriveMode mode=BALANCED;
+static Car player;static std::vector<Car> rivals;static std::vector<Particle> particles;
+static int cameraMode=0,currentLap=1,totalLaps=3;static float raceTime=0,countdown=3,lapStart=0,bestLap=0,lastProgress=0;
+static bool showMap=true,nightMode=false;static float worldClock=0;
+static const Color asphaltA={49,53,61,255},asphaltB={56,60,68,255};
+
+static Vector3 trackPoint(float a,float lane=0){
+ float x=RX*cosf(a),z=RZ*sinf(a),nx=cosf(a),nz=sinf(a);
+ float bend=1.0f+0.055f*sinf(a*3.0f)+0.025f*cosf(a*5.0f);
+ return {x*bend+nx*lane,0.25f,z*bend+nz*lane};
 }
+static float trackAngle(Vector3 p){return atan2f(p.z/RZ,p.x/RX);}
+static float trackRadius(Vector3 p){return sqrtf((p.x*p.x)/(RX*RX)+(p.z*p.z)/(RZ*RZ));}
+static Surface surfaceAt(Vector3 p){float r=trackRadius(p);if(r<1.0f)return ASPHALT;if(r<1.24f)return GRAVEL;return GRASS;}
+static Vector3 forward(float yaw){return {sinf(yaw),0,cosf(yaw)};}
+static void addParticle(Vector3 p,Vector3 v,float life,float size,Color c){if(particles.size()<550)particles.push_back({p,v,life,size,c});}
 static void resetRace(){
-  player={{RX,0.4f,0},PI/2,0,0,0,BLUE,false,1};
-  rivals.clear(); Color cols[]={RED,ORANGE,GOLD,GREEN,PURPLE,MAGENTA};
-  for(int i=0;i<6;i++){float a=-0.20f-i*0.095f;Car c;c.p=trackPoint(a,(i%2?3.2f:-3.2f));c.yaw=atan2f(RZ*cosf(a),-RX*sinf(a));c.color=cols[i];c.ai=true;c.skill=0.88f+0.035f*i;rivals.push_back(c);}
-  raceTime=0;countdown=3;currentLap=1;lapStart=0;bestLap=0;
+ player={};player.p=trackPoint(0,-3.8f);player.yaw=PI/2;player.color=Color{20,155,255,255};player.nitro=100;
+ rivals.clear();Color colors[]={RED,ORANGE,GOLD,GREEN,PURPLE,MAGENTA};
+ for(int i=0;i<6;i++){float a=-0.14f-i*0.105f;Car c;c.p=trackPoint(a,(i%2?4.0f:-4.0f));c.yaw=atan2f(RX*sinf(a),RZ*cosf(a));c.color=colors[i];c.ai=true;c.skill=0.91f+0.025f*i;c.speed=0;rivals.push_back(c);}
+ particles.clear();raceTime=0;countdown=3;currentLap=1;lapStart=0;bestLap=0;lastProgress=0;
+}
+static void drawTree(Vector3 p,float h,float r){
+ DrawCylinder({p.x,p.y+h*0.42f,p.z},r*0.16f,r*0.13f,h*0.85f,7,Color{105,72,43,255});
+ DrawSphere({p.x,p.y+h,p.z},r,Color{35,104,53,255});
+ DrawSphere({p.x-r*0.35f,p.y+h*0.75f,p.z+r*0.15f},r*0.68f,Color{44,129,62,255});
+}
+static void drawLandscape(){
+ DrawPlane({0,-0.6f,0},{520,520},Color{65,123,69,255});
+ // Distant mountain ridges and rocky outcrops.
+ for(int i=0;i<26;i++){
+  float a=2*PI*i/26;float d=170+(i%4)*16;float x=cosf(a)*d,z=sinf(a)*d;
+  float h=28+(i%6)*8;DrawCylinder({x,h*0.40f,z},19+(i%4)*3,1.5f,h,7,Color{86,105,112,255});
+  DrawSphere({x,h*0.78f,z},20+(i%3)*4,Color{105,124,128,255});
+ }
+ // Forest belts and varied roadside scenery.
+ for(int i=0;i<100;i++){
+  float a=i*2.39996f;float d=88+(i%7)*8;Vector3 p={cosf(a)*d,0,sinf(a)*d};
+  if(fabsf(trackRadius(p)-1.0f)>0.23f)drawTree(p,5.0f+(i%4),2.8f+(i%3)*0.5f);
+ }
+ // A reflective lake, small buildings, grandstands and lighting towers.
+ DrawCubeV({-118,-0.25f,45},{58,0.3f,92},Color{47,133,169,255});
+ DrawCubeV({-118,0.02f,45},{53,0.04f,87},Color{70,166,190,255});
+ for(int i=0;i<7;i++){
+  float x=-120+i*4.5f;DrawCubeV({x,3,-8},{3,6,5},Color{179,177,160,255});
+  DrawCubeV({x,6.4f,-8},{3.2f,0.6f,5.2f},Color{65,76,87,255});
+ }
+ for(int i=0;i<10;i++){
+  float a=0.4f+i*0.12f;Vector3 p=trackPoint(a,ROAD+12);
+  DrawCylinder({p.x,5,p.z},0.22f,0.22f,10,8,Color{90,96,105,255});
+  DrawSphere({p.x,10.2f,p.z},0.65f,Color{255,238,177,255});
+ }
 }
 static void drawTrack(){
-  DrawPlane({0,-0.35f,0},{260,260},Color{46,105,57,255});
-  for(int i=0;i<240;i++){float a=2*PI*i/240, b=2*PI*(i+1)/240;Vector3 p=trackPoint((a+b)*0.5f);float dx=trackPoint(b).x-trackPoint(a).x,dz=trackPoint(b).z-trackPoint(a).z;float len=sqrtf(dx*dx+dz*dz);float yaw=atan2f(dx,dz);rlPushMatrix();rlTranslatef(p.x,0,p.z);rlRotatef(yaw*RAD2DEG,0,1,0);DrawCubeV({0,0,0},{ROAD,0.45f,len+0.3f},(i/12)%2?Color{62,65,72,255}:Color{56,59,66,255});DrawCubeV({-ROAD*0.48f,0.25f,0},{0.45f,0.12f,len},(i/12)%2?WHITE:RED);DrawCubeV({ROAD*0.48f,0.25f,0},{0.45f,0.12f,len},(i/12)%2?RED:WHITE);rlPopMatrix();}
-  for(int i=0;i<48;i++){float a=2*PI*i/48;Vector3 p=trackPoint(a,ROAD+4);DrawCubeV({p.x,1.2f,p.z},{1.1f,2.4f,1.1f},Color{225,230,225,255});}
-  Vector3 s=trackPoint(0);DrawCubeV({s.x,0.28f,s.z},{1.0f,0.06f,ROAD},WHITE);
-  for(int i=0;i<34;i++){float a=i*0.42f;Vector3 p={-90+(i%7)*28,0,-85+(i/7)*42};DrawCubeV(p,{1.4f,2.0f,1.4f},Color{74,94,59,255});DrawSphere({p.x,p.y+2.2f,p.z},2.6f,Color{34,119,62,255});}
+ for(int i=0;i<320;i++){
+  float a=2*PI*i/320,b=2*PI*(i+1)/320;Vector3 p=trackPoint((a+b)*0.5f);
+  Vector3 pa=trackPoint(a),pb=trackPoint(b);float dx=pb.x-pa.x,dz=pb.z-pa.z;
+  float seg=sqrtf(dx*dx+dz*dz),yaw=atan2f(dx,dz);
+  rlPushMatrix();rlTranslatef(p.x,0,p.z);rlRotatef(yaw*RAD2DEG,0,1,0);
+  DrawCubeV({0,0,0},{ROAD,0.42f,seg+0.5f},(i/10)%2?asphaltA:asphaltB);
+  // Painted edge lines and alternating rumble strips.
+  DrawCubeV({-ROAD*0.49f,0.24f,0},{0.30f,0.08f,seg},WHITE);
+  DrawCubeV({ROAD*0.49f,0.24f,0},{0.30f,0.08f,seg},WHITE);
+  if(i%4<2){DrawCubeV({-ROAD*0.56f,0.25f,0},{0.95f,0.12f,seg},RED);DrawCubeV({ROAD*0.56f,0.25f,0},{0.95f,0.12f,seg},RED);}
+  // Dashed center guide.
+  if(i%8<3)DrawCubeV({0,0.235f,0},{0.16f,0.035f,seg*0.45f},Color{202,204,198,255});
+  rlPopMatrix();
+ }
+ // Safety barriers follow the road's outer edge.
+ for(int i=0;i<160;i++){
+  float a=2*PI*i/160;Vector3 p=trackPoint(a,ROAD+2.2f);
+  DrawCubeV({p.x,0.75f,p.z},{1.1f,1.45f,2.8f},(i/5)%2?Color{220,224,228,255}:Color{190,42,43,255});
+ }
+ // Start / finish gantry.
+ Vector3 s=trackPoint(0);DrawCubeV({s.x,7,s.z-ROAD*0.72f},{ROAD+8,0.55f,1.0f},Color{25,31,42,255});
+ DrawCubeV({s.x-ROAD*0.62f,3.5f,s.z-ROAD*0.72f},{0.8f,7,0.8f},Color{25,31,42,255});
+ DrawCubeV({s.x+ROAD*0.62f,3.5f,s.z-ROAD*0.72f},{0.8f,7,0.8f},Color{25,31,42,255});
+}
+static void drawCar(const Car& c,bool hero=false){
+ rlPushMatrix();rlTranslatef(c.p.x,0.9f,c.p.z);rlRotatef(-c.yaw*RAD2DEG,0,1,0);
+ Color body=c.color;
+ DrawCubeV({0,0,0},{2.25f,0.82f,4.35f},body);
+ DrawCubeV({0,0.58f,-0.18f},{1.68f,0.68f,2.18f},Color{24,39,54,255});
+ DrawCubeV({0,0.95f,-0.18f},{1.35f,0.08f,1.72f},Color{91,155,180,255});
+ DrawCubeV({0,0.02f,-2.05f},{1.75f,0.16f,0.22f},BLACK);
+ DrawCubeV({-0.78f,0.16f,1.65f},{0.28f,0.22f,0.12f},WHITE);
+ DrawCubeV({0.78f,0.16f,1.65f},{0.28f,0.22f,0.12f},WHITE);
+ DrawCubeV({-0.78f,0.2f,-2.12f},{0.32f,0.22f,0.1f},RED);
+ DrawCubeV({0.78f,0.2f,-2.12f},{0.32f,0.22f,0.1f},RED);
+ for(int side=-1;side<=1;side+=2)for(int z=-1;z<=1;z+=2){
+  rlPushMatrix();rlTranslatef(side*1.0f,-0.25f,z*1.35f);DrawCylinderEx({0,0.5f,0},{0,-0.5f,0},0.43f,0.43f,10,BLACK);DrawCylinderEx({0,0.42f,0},{0,-0.42f,0},0.22f,0.22f,10,Color{145,151,159,255});rlPopMatrix();
+ }
+ if(hero){DrawCubeV({0,0.75f,1.1f},{0.7f,0.1f,0.5f},Color{235,241,248,255});}
+ rlPopMatrix();
+}
+static void updateParticles(float dt){
+ for(auto& p:particles){p.life-=dt;p.p=vadd(p.p,vmul(p.v,dt));p.v.y-=1.2f*dt;p.size+=dt*0.35f;}
+ particles.erase(std::remove_if(particles.begin(),particles.end(),[](const Particle& p){return p.life<=0;}),particles.end());
+}
+static void drawParticles(){
+ for(const auto& p:particles)DrawSphere(p.p,std::max(0.06f,p.size),Fade(p.color,clampf(p.life*1.7f,0,1)));
+}
+static void collideCars(Car& a,Car& b){
+ Vector3 delta={a.p.x-b.p.x,0,a.p.z-b.p.z};float d=lengthXZ(delta),minD=3.0f;
+ if(d<minD&&d>0.001f){
+  Vector3 n=vmul(delta,1.0f/d);float overlap=minD-d;
+  a.p=vadd(a.p,vmul(n,overlap*0.58f));b.p=vadd(b.p,vmul(n,-overlap*0.42f));
+  float closing=std::max(0.0f,a.speed-b.speed);a.speed*=0.78f;b.speed*=0.91f;
+  a.yaw+=clampf(n.x*0.07f,-0.12f,0.12f);a.damage=clampf(a.damage+overlap*0.7f+closing*0.012f,0,100);
+  for(int i=0;i<7;i++)addParticle(vadd(a.p,{0,0.6f,0}),{(GetRandomValue(-100,100)/100.0f)*3,1.5f,(GetRandomValue(-100,100)/100.0f)*3},0.35f,0.12f,Color{255,176,73,255});
+ }
 }
 static void updateAI(float dt){
-  for(auto& c:rivals){
-    float a=angleAt(c.p);float target=a+0.12f;Vector3 aim=trackPoint(target,( (&c-&rivals[0])%2?3.2f:-3.2f));
-    float desired=atan2f(aim.x-c.p.x,aim.z-c.p.z);float err=wrap(desired-c.yaw);
-    float steer=clampf(err*2.2f,-1,1);
-    c.yaw+=steer*dt*(0.9f+fabsf(c.speed)*0.012f);
-    c.speed+= (29*c.skill-c.speed)*dt*0.55f;
-    c.p.x+=sinf(c.yaw)*c.speed*dt;c.p.z+=cosf(c.yaw)*c.speed*dt;
-    float radial=sqrtf((c.p.x*c.p.x)/(RX*RX)+(c.p.z*c.p.z)/(RZ*RZ));
-    if(radial>1.22f){c.speed*=0.985f;c.p.x*=0.999f;c.p.z*=0.999f;}
-    float d=Vector3Distance(c.p,player.p);
-    if(d<3.0f && d>0.01f){Vector3 n=scale(Vector3Subtract(c.p,player.p),1.0f/d);c.p=add(c.p,scale(n,(3.0f-d)*0.4f));}
-  }
+ for(auto& c:rivals){
+  float a=trackAngle(c.p);Vector3 aim=trackPoint(a+0.15f,( (&c-&rivals[0])%2?4.0f:-4.0f));
+  float desired=atan2f(aim.x-c.p.x,aim.z-c.p.z),err=wrap(desired-c.yaw);
+  float steer=clampf(err*1.8f,-1,1);c.steer+= (steer-c.steer)*clampf(dt*4,0,1);
+  c.yaw+=c.steer*dt*(0.55f+fabsf(c.speed)*0.024f);
+  float target=31.0f*c.skill;c.speed+=(target-c.speed)*clampf(dt*0.75f,0,1);
+  Vector3 f=forward(c.yaw);c.p.x+=f.x*c.speed*dt;c.p.z+=f.z*c.speed*dt;
+  if(surfaceAt(c.p)!=ASPHALT)c.speed*=0.985f;
+ }
 }
 static void updatePlayer(float dt){
-  float throttle=(IsKeyDown(KEY_W)||IsKeyDown(KEY_UP))?1:0;
-  float brake=(IsKeyDown(KEY_S)||IsKeyDown(KEY_DOWN))?1:0;
-  float steer=(IsKeyDown(KEY_D)||IsKeyDown(KEY_RIGHT)?1.0f:0)-(IsKeyDown(KEY_A)||IsKeyDown(KEY_LEFT)?1.0f:0);
-  float maxV= mode==ARCADE?48:(mode==BALANCED?40:34);
-  float accel= mode==ARCADE?31:(mode==BALANCED?24:17);
-  player.speed+=throttle*accel*dt;player.speed-=brake*(player.speed>0?44:18)*dt;
-  player.speed-=player.speed*(mode==SIM?0.018f:0.65f)*dt;
-  if(IsKeyDown(KEY_SPACE))player.speed*=std::max(0.0f,1.0f-2.8f*dt);
-  player.speed=clampf(player.speed,-12,maxV);
-  float grip=mode==SIM?0.75f:(mode==BALANCED?1.15f:1.55f);
-  player.yaw+=steer*grip*dt*(0.55f+fabsf(player.speed)*0.045f)*(player.speed>=0?1:-1);
-  player.p.x+=sinf(player.yaw)*player.speed*dt;player.p.z+=cosf(player.yaw)*player.speed*dt;
-  float radial=sqrtf((player.p.x*player.p.x)/(RX*RX)+(player.p.z*player.p.z)/(RZ*RZ));
-  if(radial>1.16f){player.speed*=0.91f;player.p.x*=0.997f;player.p.z*=0.997f;}
-  for(auto& c:rivals){Vector3 d=Vector3Subtract(player.p,c.p);float len=Vector3Length(d);if(len<2.9f&&len>0.001f){player.p=add(player.p,scale(Vector3Normalize(d),(2.9f-len)*0.55f));player.speed*=0.84f;}}
-  float a=angleAt(player.p);float progress=(a+2*PI);if(progress>2*PI)progress-=2*PI;
-  if(player.lap<progress-5.0f)player.lap=progress;
-  if(player.lap>5.7f&&progress<0.4f){currentLap++;player.lap=progress;float lap= raceTime-lapStart;if(lap>8&&(bestLap==0||lap<bestLap))bestLap=lap;lapStart=raceTime;if(currentLap>totalLaps)screen=FINISH;}
+ float throttle=(IsKeyDown(KEY_W)||IsKeyDown(KEY_UP))?1.0f:0.0f;
+ float brake=(IsKeyDown(KEY_S)||IsKeyDown(KEY_DOWN))?1.0f:0.0f;
+ float steer=(IsKeyDown(KEY_D)||IsKeyDown(KEY_RIGHT)?1.0f:0.0f)-(IsKeyDown(KEY_A)||IsKeyDown(KEY_LEFT)?1.0f:0.0f);
+ bool handbrake=IsKeyDown(KEY_SPACE),boost=IsKeyDown(KEY_LEFT_SHIFT)&&player.nitro>0.5f;
+ float maxSpeed=mode==ARCADE?53.0f:mode==BALANCED?46.0f:39.0f;
+ float accel=mode==ARCADE?27.0f:mode==BALANCED?22.0f:17.0f;
+ Surface surface=surfaceAt(player.p);
+ float grip=surface==ASPHALT?1.0f:surface==GRAVEL?0.72f:0.48f;
+ if(boost){accel*=1.85f;maxSpeed+=16;player.nitro=std::max(0.0f,player.nitro-28*dt);}else player.nitro=std::min(100.0f,player.nitro+7.5f*dt);
+ player.speed+=throttle*accel*dt;
+ player.speed-=brake*(player.speed>0?38.0f:14.0f)*dt;
+ float drag=surface==ASPHALT?0.48f:surface==GRAVEL?2.8f:5.0f;
+ player.speed-=player.speed*drag*dt*0.035f;
+ if(!throttle&&!brake)player.speed-=player.speed*0.22f*dt;
+ player.speed=clampf(player.speed,-13,maxSpeed);
+ float speedFactor=clampf(fabsf(player.speed)/34.0f,0.12f,1.25f);
+ float steeringResponse=(mode==ARCADE?2.35f:mode==BALANCED?1.95f:1.5f);
+ float desiredSteer=steer*steeringResponse*speedFactor*(handbrake?1.45f:1.0f)*grip;
+ player.steer+=(desiredSteer-player.steer)*clampf(dt*(handbrake?5.0f:8.0f),0,1);
+ float yawRate=player.steer*(0.28f+fabsf(player.speed)*0.022f);
+ player.yaw+=yawRate*dt*(player.speed>=0?1.0f:-1.0f);
+ player.slip+=(handbrake?steer*0.75f:0-player.slip)*clampf(dt*2.6f,0,1);
+ player.yaw+=player.slip*dt*clampf(fabsf(player.speed)/22,0,1);
+ Vector3 f=forward(player.yaw);player.p.x+=f.x*player.speed*dt;player.p.z+=f.z*player.speed*dt;
+ if(surface!=ASPHALT){
+  player.speed*=1.0f-(surface==GRAVEL?0.22f:0.48f)*dt;
+  if(GetRandomValue(0,100)<(int)(dt*130))addParticle({player.p.x,0.3f,player.p.z},{-f.x*2,0.5f,-f.z*2},0.8f,0.25f,surface==GRAVEL?Color{155,143,117,150}:Color{112,145,89,140});
+ }else if(handbrake&&fabsf(player.speed)>12&&GetRandomValue(0,100)<(int)(dt*220)){
+  addParticle({player.p.x-f.x*1.7f,0.3f,player.p.z-f.z*1.7f},{-f.x*1.4f,0.7f,-f.z*1.4f},0.65f,0.18f,Color{190,198,205,160});
+ }
+ // Track boundaries: rumble strip, gravel trap, then a springy safety barrier.
+ float radial=trackRadius(player.p);
+ if(radial>1.02f){player.speed*=1.0f-(radial>1.22f?1.3f:0.52f)*dt;player.damage=clampf(player.damage+(radial>1.24f?2.0f:0.35f)*dt,0,100);}
+ if(radial>1.31f){Vector3 inward=normXZ({-player.p.x,0,-player.p.z});player.p=vadd(player.p,vmul(inward,(radial-1.31f)*12*dt));player.speed*=0.88f;}
+ for(auto& c:rivals)collideCars(player,c);
+ float angle=trackAngle(player.p);float progress=angle;if(progress<0)progress+=2*PI;
+ if(lastProgress>5.7f&&progress<0.45f){currentLap++;float lap=raceTime-lapStart;if(lap>8&&(bestLap==0||lap<bestLap))bestLap=lap;lapStart=raceTime;if(currentLap>totalLaps)screen=FINISH;}
+ lastProgress=progress;
+ player.rpm=900+fabsf(player.speed)*1350;
+ player.gear=std::clamp((int)(fabsf(player.speed)/10.5f)+1,1,6);
+}
+static void drawMiniMap(){
+ if(!showMap)return;
+ int x=SW-228,y=SH-218;DrawRectangle(x-8,y-8,210,210,Fade(BLACK,0.68f));
+ for(int i=0;i<150;i++){float a=2*PI*i/150;Vector3 p=trackPoint(a);int px=x+95+(int)(p.x/RX*74),py=y+95+(int)(p.z/RZ*74);DrawCircle(px,py,2,Color{171,181,190,255});}
+ auto dot=[&](Vector3 p,Color c,float r){DrawCircle(x+95+p.x/RX*74,y+95+p.z/RZ*74,r,c);};
+ for(auto& c:rivals)dot(c.p,c.color,3);dot(player.p,SKYBLUE,5);
+ DrawText("TRACK MAP",x+38,y-2,13,WHITE);
 }
 static void drawHUD(){
-  DrawRectangle(24,22,340,126,Fade(BLACK,0.62f));
-  DrawText(TextFormat("%03.0f KM/H",fabsf(player.speed)*3.6f),44,38,34,RAYWHITE);
-  DrawText(TextFormat("LAP %d / %d",std::min(currentLap,totalLaps),totalLaps),46,86,22,WHITE);
-  DrawText(TextFormat("TIME  %06.2f",raceTime),46,114,18,SKYBLUE);
-  DrawRectangle(SW-300,24,276,92,Fade(BLACK,0.6f));
-  DrawText(mode==ARCADE?"ARCADE HANDLING":mode==BALANCED?"BALANCED HANDLING":"SIMULATION HANDLING",SW-284,42,17,WHITE);
-  DrawText(TextFormat("RIVALS  %d", (int)rivals.size()),SW-284,75,18,GOLD);
-  DrawText("WASD / ARROWS  DRIVE     SPACE  HANDBRAKE     C  CAMERA",SW/2-300,SH-42,16,WHITE);
+ DrawRectangle(22,20,370,164,Fade(Color{4,12,22,255},0.78f));
+ DrawText(TextFormat("%03.0f KM/H",fabsf(player.speed)*3.6f),42,32,38,WHITE);
+ DrawText(TextFormat("GEAR  %d   RPM  %04.0f",player.gear,player.rpm),44,77,18,SKYBLUE);
+ DrawText(TextFormat("LAP  %d / %d",std::min(currentLap,totalLaps),totalLaps),44,105,20,WHITE);
+ DrawText(TextFormat("TIME  %06.2f",raceTime),44,133,18,WHITE);
+ DrawRectangle(44,160,220,9,Color{42,53,65,255});DrawRectangle(44,160,(int)(220*player.nitro/100),9,Color{31,168,255,255});
+ DrawText("NITRO",274,155,12,SKYBLUE);
+ DrawRectangle(SW-310,20,286,75,Fade(BLACK,0.65f));
+ DrawText(mode==ARCADE?"ARCADE":mode==BALANCED?"BALANCED":"SIMULATION",SW-290,34,18,WHITE);
+ DrawText(surfaceAt(player.p)==ASPHALT?"ASPHALT":surfaceAt(player.p)==GRAVEL?"GRAVEL":"GRASS",SW-290,62,15,GOLD);
+ DrawMiniMap();
+ DrawText("WASD/ARROWS DRIVE   SPACE DRIFT   SHIFT NITRO   C CAMERA   M MAP",SW/2-320,SH-35,15,WHITE);
 }
 static void drawScene(){
-  Camera3D cam{};cam.up={0,1,0};cam.fovy=62;cam.projection=CAMERA_PERSPECTIVE;
-  if(cameraMode==0){cam.position={player.p.x-sinf(player.yaw)*13,7.0f,player.p.z-cosf(player.yaw)*13};cam.target={player.p.x,1.0f,player.p.z};}
-  else if(cameraMode==1){cam.position={player.p.x-sinf(player.yaw)*4,2.4f,player.p.z-cosf(player.yaw)*4};cam.target={player.p.x+sinf(player.yaw)*12,1.7f,player.p.z+cosf(player.yaw)*12};}
-  else{cam.position={player.p.x,48,player.p.z};cam.target=player.p;}
-  BeginMode3D(cam);drawTrack();for(auto& c:rivals)drawCar(c);drawCar(player,true);EndMode3D();
+ Camera3D cam{};cam.up={0,1,0};cam.fovy=62;cam.projection=CAMERA_PERSPECTIVE;
+ Vector3 f=forward(player.yaw);
+ if(cameraMode==0){cam.position={player.p.x-f.x*15,7.5f,player.p.z-f.z*15};cam.target={player.p.x+f.x*7,1.0f,player.p.z+f.z*7};}
+ else if(cameraMode==1){cam.position={player.p.x-f.x*3,2.5f,player.p.z-f.z*3};cam.target={player.p.x+f.x*15,1.7f,player.p.z+f.z*15};}
+ else{cam.position={player.p.x,65,player.p.z};cam.target=player.p;}
+ BeginMode3D(cam);drawLandscape();drawTrack();for(auto& c:rivals)drawCar(c);drawCar(player,true);drawParticles();EndMode3D();
 }
 int main(){
-  SetConfigFlags(FLAG_MSAA_4X_HINT|FLAG_VSYNC_HINT);InitWindow(SW,SH,"ULTIMATE RACING WORLD");SetTargetFPS(120);
-  resetRace();
-  while(!WindowShouldClose()){
-    float dt=std::min(GetFrameTime(),0.033f);
-    if(screen==RACING){if(countdown>0)countdown-=dt;else{raceTime+=dt;updatePlayer(dt);updateAI(dt);}if(IsKeyPressed(KEY_ESCAPE))screen=PAUSED;if(IsKeyPressed(KEY_C))cameraMode=(cameraMode+1)%3;if(IsKeyPressed(KEY_R))resetRace();}
-    if(screen==PAUSED&&IsKeyPressed(KEY_ESCAPE))screen=RACING;
-    BeginDrawing();ClearBackground(Color{115,174,220,255});
-    if(screen==TITLE){
-      DrawRectangleGradientV(0,0,SW,SH,Color{10,23,44,255},Color{28,69,91,255});
-      DrawText("ULTIMATE",SW/2-250,145,76,WHITE);DrawText("RACING WORLD",SW/2-300,222,68,SKYBLUE);
-      DrawText("OPEN ROAD  /  CIRCUIT RACING  /  PURE SPEED",SW/2-300,320,23,LIGHTGRAY);
-      DrawRectangleRounded({SW/2-230,410,460,64},0.2f,10,Color{16,125,194,255});DrawText("ENTER  -  START RACE",SW/2-170,427,26,WHITE);
-      DrawText("1 ARCADE     2 BALANCED     3 SIMULATION",SW/2-245,510,22,WHITE);
-      DrawText("ESC TO QUIT",SW/2-65,610,18,GRAY);
-      if(IsKeyPressed(KEY_ONE))mode=ARCADE;if(IsKeyPressed(KEY_TWO))mode=BALANCED;if(IsKeyPressed(KEY_THREE))mode=SIM;
-      if(IsKeyPressed(KEY_ENTER)){resetRace();screen=RACING;}
-    }else{
-      drawScene();
-      if(screen==RACING){drawHUD();if(countdown>0){DrawRectangle(0,0,SW,SH,Fade(BLACK,0.18f));DrawText(TextFormat("%.0f",ceilf(countdown)),SW/2-30,SH/2-70,100,WHITE);}}
-      if(screen==PAUSED){DrawRectangle(0,0,SW,SH,Fade(BLACK,0.65f));DrawText("PAUSED",SW/2-130,SH/2-80,60,WHITE);DrawText("ESC  RESUME     R  RESTART",SW/2-220,SH/2+10,24,SKYBLUE);if(IsKeyPressed(KEY_R)){resetRace();screen=RACING;}}
-      if(screen==FINISH){DrawRectangle(0,0,SW,SH,Fade(BLACK,0.72f));DrawText("RACE COMPLETE",SW/2-250,SH/2-110,58,GOLD);DrawText(TextFormat("TOTAL TIME  %.2f SECONDS",raceTime),SW/2-205,SH/2-25,27,WHITE);DrawText("ENTER  -  RACE AGAIN     ESC  -  MENU",SW/2-260,SH/2+55,22,SKYBLUE);if(IsKeyPressed(KEY_ENTER)){resetRace();screen=RACING;}if(IsKeyPressed(KEY_ESCAPE))screen=TITLE;}
-    }
-    EndDrawing();
+ SetConfigFlags(FLAG_MSAA_4X_HINT|FLAG_VSYNC_HINT);InitWindow(SW,SH,"ULTIMATE RACING WORLD - Enhanced Edition");SetTargetFPS(120);resetRace();
+ while(!WindowShouldClose()){
+  float dt=std::min(GetFrameTime(),0.033f);worldClock+=dt;
+  if(screen==RACING){
+   if(countdown>0)countdown-=dt;else{raceTime+=dt;updatePlayer(dt);updateAI(dt);}
+   updateParticles(dt);
+   if(IsKeyPressed(KEY_ESCAPE))screen=PAUSED;if(IsKeyPressed(KEY_C))cameraMode=(cameraMode+1)%3;if(IsKeyPressed(KEY_M))showMap=!showMap;if(IsKeyPressed(KEY_R)){resetRace();}
   }
-  CloseWindow();return 0;
+  if(screen==PAUSED&&IsKeyPressed(KEY_ESCAPE))screen=RACING;
+  BeginDrawing();ClearBackground(Color{112,171,215,255});
+  if(screen==TITLE){
+   DrawRectangleGradientV(0,0,SW,SH,Color{8,18,34,255},Color{30,76,103,255});
+   DrawCircleGradient(SW-180,150,90,Color{255,224,160,255},Fade(ORANGE,0));
+   DrawText("ULTIMATE",SW/2-250,132,76,WHITE);DrawText("RACING WORLD",SW/2-300,210,68,SKYBLUE);
+   DrawText("ENHANCED EDITION  -  DRIVE BEYOND THE LIMIT",SW/2-310,302,22,LIGHTGRAY);
+   DrawRectangleRounded({SW/2-230,390,460,65},0.18f,12,Color{16,125,194,255});DrawText("ENTER  -  START RACE",SW/2-170,408,26,WHITE);
+   DrawText("1 ARCADE     2 BALANCED     3 SIMULATION",SW/2-245,490,21,WHITE);
+   DrawText("NEW: DRIFT PHYSICS  /  NITRO  /  SCENIC MAP  /  PARTICLES",SW/2-335,550,18,SKYBLUE);
+   if(IsKeyPressed(KEY_ONE))mode=ARCADE;if(IsKeyPressed(KEY_TWO))mode=BALANCED;if(IsKeyPressed(KEY_THREE))mode=SIMULATION;
+   if(IsKeyPressed(KEY_ENTER)){resetRace();screen=RACING;}
+  }else{
+   drawScene();
+   if(screen==RACING){drawHUD();if(countdown>0){DrawRectangle(0,0,SW,SH,Fade(BLACK,0.18f));DrawText(TextFormat("%.0f",ceilf(countdown)),SW/2-32,SH/2-70,100,WHITE);}}
+   if(screen==PAUSED){DrawRectangle(0,0,SW,SH,Fade(BLACK,0.68f));DrawText("PAUSED",SW/2-130,SH/2-90,60,WHITE);DrawText("ESC RESUME    R RESTART    C CAMERA",SW/2-245,SH/2+5,22,SKYBLUE);}
+   if(screen==FINISH){DrawRectangle(0,0,SW,SH,Fade(BLACK,0.74f));DrawText("RACE COMPLETE",SW/2-250,SH/2-105,58,GOLD);DrawText(TextFormat("TOTAL TIME  %.2f SECONDS",raceTime),SW/2-205,SH/2-20,26,WHITE);DrawText("ENTER RACE AGAIN   ESC MENU",SW/2-210,SH/2+55,22,SKYBLUE);if(IsKeyPressed(KEY_ENTER)){resetRace();screen=RACING;}if(IsKeyPressed(KEY_ESCAPE))screen=TITLE;}
+  }
+  EndDrawing();
+ }
+ CloseWindow();return 0;
 }
