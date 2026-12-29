@@ -101,6 +101,8 @@ static void drawTrack(){
  DrawCubeV({s.x+ROAD*0.62f,3.5f,s.z-ROAD*0.72f},{0.8f,7,0.8f},Color{25,31,42,255});
 }
 static void drawCar(const Car& c,bool hero=false){
+ // Soft contact shadow grounds each vehicle against the track.
+ DrawCylinder({c.p.x,0.12f,c.p.z},1.65f,1.65f,0.035f,16,Fade(BLACK,0.24f));
  rlPushMatrix();rlTranslatef(c.p.x,0.9f,c.p.z);rlRotatef(-c.yaw*RAD2DEG,0,1,0);
  Color body=c.color;
  DrawCubeV({0,0,0},{2.25f,0.82f,4.35f},body);
@@ -219,14 +221,37 @@ static void drawHUD(){
  DrawText(surfaceAt(player.p)==ASPHALT?"ASPHALT":surfaceAt(player.p)==GRAVEL?"GRAVEL":"GRASS",SW-290,62,15,GOLD);
  drawMiniMap();
  DrawText("WASD DRIVE   SPACE DRIFT   SHIFT NITRO   C CAMERA   M MAP   N NIGHT",SW/2-350,SH-35,15,WHITE);
+ if(fabsf(player.speed)>30.0f){
+  float intensity=clampf((fabsf(player.speed)-30.0f)/25.0f,0,1);
+  DrawRectangle(0,0,SW,5,Fade(SKYBLUE,intensity*0.7f));
+ }
+ DrawRectangle(SW/2-115,20,210,30,Fade(BLACK,0.55f));
+ DrawText("POSITION  -  RACE IN PROGRESS",SW/2-103,28,12,Color{216,228,238,255});
 }
+static Vector3 smoothCameraPos={0,8,-16},smoothCameraTarget={0,0,0};
+static bool cameraReady=false;
 static void drawScene(){
- Camera3D cam{};cam.up={0,1,0};cam.fovy=62;cam.projection=CAMERA_PERSPECTIVE;
- Vector3 f=forward(player.yaw);
- if(cameraMode==0){cam.position={player.p.x-f.x*15,7.5f,player.p.z-f.z*15};cam.target={player.p.x+f.x*7,1.0f,player.p.z+f.z*7};}
- else if(cameraMode==1){cam.position={player.p.x-f.x*3,2.5f,player.p.z-f.z*3};cam.target={player.p.x+f.x*15,1.7f,player.p.z+f.z*15};}
- else{cam.position={player.p.x,65,player.p.z};cam.target=player.p;}
- BeginMode3D(cam);drawLandscape(player.p);drawTrack();for(auto& c:rivals)drawCar(c);drawCar(player,true);drawParticles();EndMode3D();
+ Camera3D cam{};cam.up={0,1,0};cam.fovy=cameraMode==1?78.0f:cameraMode==2?55.0f:62.0f;cam.projection=CAMERA_PERSPECTIVE;
+ Vector3 f=forward(player.yaw),desiredPos,desiredTarget;
+ if(cameraMode==0){desiredPos={player.p.x-f.x*(17.0f+fabsf(player.speed)*0.08f),8.0f,player.p.z-f.z*(17.0f+fabsf(player.speed)*0.08f)};desiredTarget={player.p.x+f.x*9,1.0f,player.p.z+f.z*9};}
+ else if(cameraMode==1){desiredPos={player.p.x-f.x*2.4f,2.65f,player.p.z-f.z*2.4f};desiredTarget={player.p.x+f.x*22,1.7f,player.p.z+f.z*22};}
+ else{desiredPos={player.p.x+1.5f,72,player.p.z+1.5f};desiredTarget=player.p;}
+ if(!cameraReady){smoothCameraPos=desiredPos;smoothCameraTarget=desiredTarget;cameraReady=true;}
+ float blend=clampf(GetFrameTime()*5.5f,0,1);
+ smoothCameraPos=vadd(smoothCameraPos,vmul({desiredPos.x-smoothCameraPos.x,desiredPos.y-smoothCameraPos.y,desiredPos.z-smoothCameraPos.z},blend));
+ smoothCameraTarget=vadd(smoothCameraTarget,vmul({desiredTarget.x-smoothCameraTarget.x,desiredTarget.y-smoothCameraTarget.y,desiredTarget.z-smoothCameraTarget.z},blend));
+ cam.position=smoothCameraPos;cam.target=smoothCameraTarget;
+ BeginMode3D(cam);
+ drawLandscape(player.p);
+ drawTrack();
+ for(auto& c:rivals)drawCar(c);
+ drawCar(player,true);
+ if(nightMode){
+  Vector3 head=forward(player.yaw);
+  DrawSphere({player.p.x+head.x*5,1.0f,player.p.z+head.z*5},1.1f,Fade(Color{255,239,174,255},0.24f));
+ }
+ drawParticles();
+ EndMode3D();
 }
 int main(){
  SetConfigFlags(FLAG_MSAA_4X_HINT|FLAG_VSYNC_HINT);InitWindow(SW,SH,"ULTIMATE RACING WORLD - Enhanced Edition");SetTargetFPS(120);resetRace();
@@ -247,6 +272,8 @@ int main(){
    DrawRectangleRounded({SW/2-230,390,460,65},0.18f,12,Color{16,125,194,255});DrawText("ENTER  -  START RACE",SW/2-170,408,26,WHITE);
    DrawText("1 ARCADE     2 BALANCED     3 SIMULATION",SW/2-245,490,21,WHITE);
    DrawText("RACE FEATURES: AI RIVALS  /  DRIFT PHYSICS  /  NITRO  /  DAMAGE",SW/2-340,550,18,SKYBLUE);\n   DrawText("3 CAMERA VIEWS  -  MINIMAP  -  3 HANDLING PRESETS",SW/2-285,582,18,LIGHTGRAY);
+   DrawText("CHASE CAMERA  /  COCKPIT CAMERA  /  OVERHEAD MAP",SW/2-260,618,17,Color{194,213,228,255});
+   DrawText("TIP: BRAKE BEFORE CORNERS, THEN ACCELERATE OUT",SW/2-270,650,17,GOLD);
    if(IsKeyPressed(KEY_ONE))mode=ARCADE;if(IsKeyPressed(KEY_TWO))mode=BALANCED;if(IsKeyPressed(KEY_THREE))mode=SIMULATION;
    if(IsKeyPressed(KEY_ENTER)){resetRace();screen=RACING;}
   }else{
