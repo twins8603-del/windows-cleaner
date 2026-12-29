@@ -1,0 +1,18 @@
+ULTIMATE RACING WORLD — THIRD-PARTY ASSET CREDITS
+
+Vehicle models:
+- sedan_sports.glb
+- sedan.glb
+- suv.glb
+
+Original creator: Kenney
+Original asset pack: Car Kit
+Source: https://kenney.nl/assets/car-kit
+License: Creative Commons Zero 1.0 Universal (CC0 1.0)
+License text: https://creativecommons.org/publicdomain/zero/1.0/
+
+These models are downloaded at build time from the CC0-Public-Domain-Models
+GitHub mirror, pinned to commit:
+6eff5b79357bff6bf9b578f7a50b29d8cb42ed74
+
+The models are distributed under CC0. Credit is appreciated but not required.
