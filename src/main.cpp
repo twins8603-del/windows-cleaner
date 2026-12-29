@@ -46,11 +46,11 @@ static void resetRace(){
 }
 static void drawTree(Vector3 p,float h,float r){
  DrawCylinder({p.x,p.y+h*0.42f,p.z},r*0.16f,r*0.13f,h*0.85f,7,Color{105,72,43,255});
- DrawSphere({p.x,p.y+h,p.z},r,Color{35,104,53,255});
- DrawSphere({p.x-r*0.35f,p.y+h*0.75f,p.z+r*0.15f},r*0.68f,Color{44,129,62,255});
+ DrawSphere({p.x,p.y+h,p.z},r,nightMode?Color{14,45,34,255}:Color{35,104,53,255});
+ DrawSphere({p.x-r*0.35f,p.y+h*0.75f,p.z+r*0.15f},r*0.68f,nightMode?Color{20,62,42,255}:Color{44,129,62,255});
 }
 static void drawLandscape(Vector3 focus){
- DrawPlane({0,-0.6f,0},{520,520},Color{65,123,69,255});
+ DrawPlane({0,-0.6f,0},{520,520},nightMode?Color{20,48,39,255}:Color{65,123,69,255});
  // Distant mountain ridges and rocky outcrops.
  for(int i=0;i<18;i++){
   float a=2*URW_PI*i/18;float d=170+(i%4)*16;float x=cosf(a)*d,z=sinf(a)*d;
@@ -72,7 +72,7 @@ static void drawLandscape(Vector3 focus){
  for(int i=0;i<10;i++){
   float a=0.4f+i*0.12f;Vector3 p=trackPoint(a,ROAD+12);
   DrawCylinder({p.x,5,p.z},0.22f,0.22f,10,8,Color{90,96,105,255});
-  DrawSphere({p.x,10.2f,p.z},0.65f,Color{255,238,177,255});
+  DrawSphere({p.x,10.2f,p.z},nightMode?0.95f:0.65f,nightMode?Color{255,231,157,255}:Color{255,238,177,255});
  }
 }
 static void drawTrack(){
@@ -215,10 +215,10 @@ static void drawHUD(){
  DrawRectangle(44,160,220,9,Color{42,53,65,255});DrawRectangle(44,160,(int)(220*player.nitro/100),9,Color{31,168,255,255});
  DrawText("NITRO",274,155,12,SKYBLUE);
  DrawRectangle(SW-310,20,286,75,Fade(BLACK,0.65f));
- DrawText(mode==ARCADE?"ARCADE":mode==BALANCED?"BALANCED":"SIMULATION",SW-290,34,18,WHITE);
+ DrawText(mode==ARCADE?"ARCADE":mode==BALANCED?"BALANCED":"SIMULATION",SW-290,34,18,WHITE);\n DrawText(nightMode?"NIGHT RACE":"DAY RACE",SW-290,76,13,SKYBLUE);
  DrawText(surfaceAt(player.p)==ASPHALT?"ASPHALT":surfaceAt(player.p)==GRAVEL?"GRAVEL":"GRASS",SW-290,62,15,GOLD);
  drawMiniMap();
- DrawText("WASD DRIVE   SPACE HANDBRAKE   SHIFT NITRO   C CAMERA   M MAP   R RESTART",SW/2-350,SH-35,15,WHITE);
+ DrawText("WASD DRIVE   SPACE DRIFT   SHIFT NITRO   C CAMERA   M MAP   N NIGHT",SW/2-350,SH-35,15,WHITE);
 }
 static void drawScene(){
  Camera3D cam{};cam.up={0,1,0};cam.fovy=62;cam.projection=CAMERA_PERSPECTIVE;
@@ -235,10 +235,10 @@ int main(){
   if(screen==RACING){
    if(countdown>0)countdown-=dt;else{raceTime+=dt;updatePlayer(dt);updateAI(dt);}
    updateParticles(dt);
-   if(IsKeyPressed(KEY_ESCAPE)||(IsGamepadAvailable(0)&&IsGamepadButtonPressed(0,GAMEPAD_BUTTON_MIDDLE_RIGHT)))screen=PAUSED;if(IsKeyPressed(KEY_C))cameraMode=(cameraMode+1)%3;if(IsKeyPressed(KEY_M))showMap=!showMap;if(IsKeyPressed(KEY_R)){resetRace();}
+   if(IsKeyPressed(KEY_ESCAPE)||(IsGamepadAvailable(0)&&IsGamepadButtonPressed(0,GAMEPAD_BUTTON_MIDDLE_RIGHT)))screen=PAUSED;if(IsKeyPressed(KEY_C))cameraMode=(cameraMode+1)%3;if(IsKeyPressed(KEY_M))showMap=!showMap;if(IsKeyPressed(KEY_N))nightMode=!nightMode;if(IsKeyPressed(KEY_R)){resetRace();}
   }
   if(screen==PAUSED&&IsKeyPressed(KEY_ESCAPE))screen=RACING;
-  BeginDrawing();ClearBackground(Color{112,171,215,255});
+  BeginDrawing();ClearBackground(nightMode?Color{9,17,39,255}:Color{112,171,215,255});
   if(screen==TITLE){
    DrawRectangleGradientV(0,0,SW,SH,Color{8,18,34,255},Color{30,76,103,255});
    DrawCircleGradient(SW-180,150,90,Color{255,224,160,255},Fade(ORANGE,0));
