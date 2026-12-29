@@ -27,6 +27,7 @@ static Car player;static std::vector<Car> rivals;static std::vector<Particle> pa
 static int cameraMode=0,currentLap=1,totalLaps=3;static float raceTime=0,countdown=3,lapStart=0,bestLap=0,lastProgress=0;
 static bool showMap=true,nightMode=false;static float worldClock=0;
 static Model vehicleModels[3]{}; static bool vehicleModelLoaded[3]{}; static float vehicleModelScale[3]={1,1,1};
+static Model environmentModels[7]{}; static bool environmentModelLoaded[7]{}; static float environmentModelScale[7]={1,1,1,1,1,1,1};
 static const Color asphaltA={49,53,61,255},asphaltB={56,60,68,255};
 
 static Vector3 trackPoint(float a,float lane=0){
@@ -58,14 +59,28 @@ static void drawLandscape(Vector3 focus){
   float h=28+(i%6)*8;DrawCylinder({x,h*0.40f,z},19+(i%4)*3,1.5f,h,7,Color{86,105,112,255});
   DrawSphere({x,h*0.78f,z},20+(i%3)*4,Color{105,124,128,255});
  }
- // Forest belts and varied roadside scenery.
- for(int i=0;i<72;i++){
-  float a=i*2.39996f;float d=88+(i%7)*8;Vector3 p={cosf(a)*d,0,sinf(a)*d};
-  if(fabsf(trackRadius(p)-1.0f)>0.23f && (p.x-focus.x)*(p.x-focus.x)+(p.z-focus.z)*(p.z-focus.z)<190.0f*190.0f)drawTree(p,5.0f+(i%4),2.8f+(i%3)*0.5f);
+ // Real CC0 low-poly 3D forest: varied tree silhouettes and natural spacing.
+ for(int i=0;i<78;i++){
+  float a=i*2.39996f;float d=91+(i%9)*7.2f;Vector3 p={cosf(a)*d,0,sinf(a)*d};
+  float dist2=(p.x-focus.x)*(p.x-focus.x)+(p.z-focus.z)*(p.z-focus.z);
+  if(fabsf(trackRadius(p)-1.0f)>0.23f && dist2<210.0f*210.0f){
+   int tree=i%3;
+   if(environmentModelLoaded[tree])drawEnvironmentModel(tree,p,(float)((i*47)%360),(0.86f+(i%5)*0.08f));
+   else drawTree(p,5.0f+(i%4),2.8f+(i%3)*0.5f);
+  }
  }
- // A reflective lake, small buildings, grandstands and lighting towers.
+ // Natural rock clusters along the outer terrain.
+ for(int i=0;i<24;i++){
+  float a=i*2.39996f+0.4f,d=79+(i%6)*13.0f;Vector3 p={cosf(a)*d,0,sinf(a)*d};
+  if(fabsf(trackRadius(p)-1.0f)>0.30f && (i%3!=0))drawEnvironmentModel(3+(i%2),p,(float)((i*31)%360),0.8f+(i%4)*0.15f);
+ }
+ // A reflective lake and a small real-model building cluster.
  DrawCubeV({-118,-0.25f,45},{58,0.3f,92},Color{47,133,169,255});
  DrawCubeV({-118,0.02f,45},{53,0.04f,87},Color{70,166,190,255});
+ drawEnvironmentModel(5,{-92,0,-18},18.0f,1.0f);
+ drawEnvironmentModel(5,{-102,0,-4},-22.0f,0.82f);
+ drawEnvironmentModel(5,{-87,0,0},35.0f,0.76f);
+ drawEnvironmentModel(6,{-112,0,-26},0.0f,0.9f);
  for(int i=0;i<7;i++){
   float x=-120+i*4.5f;DrawCubeV({x,3,-8},{3,6,5},Color{179,177,160,255});
   DrawCubeV({x,6.4f,-8},{3.2f,0.6f,5.2f},Color{65,76,87,255});
@@ -113,6 +128,29 @@ static void loadVehicleModels(){
   vehicleModelLoaded[i]=true;
   TraceLog(LOG_INFO,"Loaded CC0 vehicle model: %s",paths[i]);
  }
+}
+static void loadEnvironmentModels(){
+ const char* paths[7]={
+  "assets/environment/tree_pine.glb","assets/environment/tree_oak.glb","assets/environment/tree_palm.glb",
+  "assets/environment/rock_large.glb","assets/environment/rock_medium.glb",
+  "assets/environment/building_house.glb","assets/environment/building_tower.glb"
+ };
+ const float targetHeight[7]={10.0f,9.0f,9.5f,3.2f,2.2f,8.5f,15.0f};
+ for(int i=0;i<7;i++){
+  if(!FileExists(paths[i])){TraceLog(LOG_WARNING,"Environment model missing: %s",paths[i]);continue;}
+  environmentModels[i]=LoadModel(paths[i]);
+  if(environmentModels[i].meshCount<=0){TraceLog(LOG_WARNING,"Could not load environment model: %s",paths[i]);continue;}
+  BoundingBox b=GetModelBoundingBox(environmentModels[i]);
+  float h=std::max(0.001f,b.max.y-b.min.y);
+  environmentModelScale[i]=targetHeight[i]/h;
+  environmentModelLoaded[i]=true;
+  TraceLog(LOG_INFO,"Loaded CC0 landscape model: %s",paths[i]);
+ }
+}
+static void drawEnvironmentModel(int index,Vector3 pos,float yaw=0.0f,float scaleMul=1.0f){
+ if(index<0||index>=7||!environmentModelLoaded[index])return;
+ float sc=environmentModelScale[index]*scaleMul;
+ DrawModelEx(environmentModels[index],pos,{0,1,0},yaw,{sc,sc,sc},WHITE);
 }
 static void drawCar(const Car& c,bool hero=false){
  // Soft contact shadow grounds each vehicle against the track.
@@ -278,7 +316,7 @@ static void drawScene(){
  EndMode3D();
 }
 int main(){
- SetConfigFlags(FLAG_MSAA_4X_HINT|FLAG_VSYNC_HINT);InitWindow(SW,SH,"ULTIMATE RACING WORLD - Enhanced Edition");SetTargetFPS(120);loadVehicleModels();resetRace();
+ SetConfigFlags(FLAG_MSAA_4X_HINT|FLAG_VSYNC_HINT);InitWindow(SW,SH,"ULTIMATE RACING WORLD - Enhanced Edition");SetTargetFPS(120);loadVehicleModels();loadEnvironmentModels();resetRace();
  while(!WindowShouldClose()){
   float dt=std::min(GetFrameTime(),0.033f);worldClock+=dt;
   if(screen==RACING){
@@ -310,5 +348,6 @@ int main(){
   EndDrawing();
  }
  for(int i=0;i<3;i++)if(vehicleModelLoaded[i])UnloadModel(vehicleModels[i]);
+ for(int i=0;i<7;i++)if(environmentModelLoaded[i])UnloadModel(environmentModels[i]);
  CloseWindow();return 0;
 }
