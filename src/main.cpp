@@ -217,7 +217,7 @@ static void drawHUD(){
  DrawRectangle(SW-310,20,286,75,Fade(BLACK,0.65f));
  DrawText(mode==ARCADE?"ARCADE":mode==BALANCED?"BALANCED":"SIMULATION",SW-290,34,18,WHITE);
  DrawText(surfaceAt(player.p)==ASPHALT?"ASPHALT":surfaceAt(player.p)==GRAVEL?"GRAVEL":"GRASS",SW-290,62,15,GOLD);
- DrawMiniMap();
+ drawMiniMap();
  DrawText("WASD/ARROWS DRIVE   SPACE DRIFT   SHIFT NITRO   C CAMERA   M MAP",SW/2-320,SH-35,15,WHITE);
 }
 static void drawScene(){
