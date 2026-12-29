@@ -46,6 +46,7 @@ static void resetRace(){
  for(int i=0;i<6;i++){float a=-0.14f-i*0.105f;Car c;c.p=trackPoint(a,(i%2?4.0f:-4.0f));c.yaw=atan2f(-RX*sinf(a),RZ*cosf(a));c.color=colors[i];c.ai=true;c.modelIndex=i%3;c.skill=0.91f+0.025f*i;c.speed=0;rivals.push_back(c);}
  particles.clear();raceTime=0;countdown=3;currentLap=1;lapStart=0;bestLap=0;lastProgress=0;
 }
+static void drawEnvironmentModel(int index,Vector3 pos,float yaw=0.0f,float scaleMul=1.0f);
 static void drawTree(Vector3 p,float h,float r){
  DrawCylinder({p.x,p.y+h*0.42f,p.z},r*0.16f,r*0.13f,h*0.85f,7,Color{105,72,43,255});
  DrawSphere({p.x,p.y+h,p.z},r,nightMode?Color{14,45,34,255}:Color{35,104,53,255});
