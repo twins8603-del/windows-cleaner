@@ -33,6 +33,24 @@ jobs:
           if (-not $repoRoot) { throw "The source archive did not contain a repository directory." }
           "GAME_SOURCE=$($repoRoot.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: Download CC0 3D vehicle assets
+        shell: pwsh
+        run: |
+          $modelDir = Join-Path $env:GAME_SOURCE "assets/models"
+          New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
+          $base = "https://raw.githubusercontent.com/Papyszoo/CC0-Public-Domain-Models/6eff5b79357bff6bf9b578f7a50b29d8cb42ed74/packs/kenney-car-kit/models"
+          $models = @{
+            "sedan_sports" = "d800b250529d6a32ac766e19ca584ffe9100dfdc9c12f0214ee76c8d276ffd8b"
+            "sedan" = "00049bc36f86a7ddf2ee392bd439dd6fcf2c0f326a9c75eda96ccc2661270d4a"
+            "suv" = "b991b85867a1e1df9cae6e84a8332b2b3c62d73dae1c39a7ae3f0ee9c2741e16"
+          }
+          foreach ($name in $models.Keys) {
+            $destination = Join-Path $modelDir "$name.glb"
+            Invoke-WebRequest -Uri "$base/$name/$name.glb" -OutFile $destination
+            $actual = (Get-FileHash -Path $destination -Algorithm SHA256).Hash.ToLower()
+            if ($actual -ne $models[$name]) { throw "Checksum mismatch for $name.glb" }
+          }
+
       - name: Configure
         run: cmake -S "$env:GAME_SOURCE" -B build -A x64
 
@@ -46,6 +64,7 @@ jobs:
           if (-not (Test-Path $exe)) { throw "Build did not produce $exe" }
           New-Item -ItemType Directory -Force -Path release | Out-Null
           Copy-Item $exe release/
+          Copy-Item "$env:GAME_SOURCE/assets" release/assets -Recurse -Force
           Compress-Archive -Path release/* -DestinationPath UltimateRacingWorld-Windows.zip -Force
 
       - name: Upload Windows game
