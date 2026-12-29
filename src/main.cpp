@@ -39,9 +39,9 @@ static Surface surfaceAt(Vector3 p){float r=trackRadius(p);if(r<1.0f)return ASPH
 static Vector3 forward(float yaw){return {sinf(yaw),0,cosf(yaw)};}
 static void addParticle(Vector3 p,Vector3 v,float life,float size,Color c){if(particles.size()<550)particles.push_back({p,v,life,size,c});}
 static void resetRace(){
- player={};player.p=trackPoint(0,-3.8f);player.yaw=PI/2;player.color=Color{20,155,255,255};player.nitro=100;
+ player={};player.p=trackPoint(0,-3.8f);player.yaw=0.0f;player.color=Color{20,155,255,255};player.nitro=100;
  rivals.clear();Color colors[]={RED,ORANGE,GOLD,GREEN,PURPLE,MAGENTA};
- for(int i=0;i<6;i++){float a=-0.14f-i*0.105f;Car c;c.p=trackPoint(a,(i%2?4.0f:-4.0f));c.yaw=atan2f(RX*sinf(a),RZ*cosf(a));c.color=colors[i];c.ai=true;c.skill=0.91f+0.025f*i;c.speed=0;rivals.push_back(c);}
+ for(int i=0;i<6;i++){float a=-0.14f-i*0.105f;Car c;c.p=trackPoint(a,(i%2?4.0f:-4.0f));c.yaw=atan2f(-RX*sinf(a),RZ*cosf(a));c.color=colors[i];c.ai=true;c.skill=0.91f+0.025f*i;c.speed=0;rivals.push_back(c);}
  particles.clear();raceTime=0;countdown=3;currentLap=1;lapStart=0;bestLap=0;lastProgress=0;
 }
 static void drawTree(Vector3 p,float h,float r){
@@ -149,7 +149,18 @@ static void updatePlayer(float dt){
  float throttle=(IsKeyDown(KEY_W)||IsKeyDown(KEY_UP))?1.0f:0.0f;
  float brake=(IsKeyDown(KEY_S)||IsKeyDown(KEY_DOWN))?1.0f:0.0f;
  float steer=(IsKeyDown(KEY_D)||IsKeyDown(KEY_RIGHT)?1.0f:0.0f)-(IsKeyDown(KEY_A)||IsKeyDown(KEY_LEFT)?1.0f:0.0f);
- bool handbrake=IsKeyDown(KEY_SPACE),boost=IsKeyDown(KEY_LEFT_SHIFT)&&player.nitro>0.5f;
+ bool handbrake=IsKeyDown(KEY_SPACE),boost=IsKeyDown(KEY_LEFT_SHIFT);
+ if(IsGamepadAvailable(0)){
+  float padSteer=GetGamepadAxisMovement(0,GAMEPAD_AXIS_LEFT_X);
+  float padThrottle=(GetGamepadAxisMovement(0,GAMEPAD_AXIS_RIGHT_TRIGGER)+1.0f)*0.5f;
+  float padBrake=(GetGamepadAxisMovement(0,GAMEPAD_AXIS_LEFT_TRIGGER)+1.0f)*0.5f;
+  if(fabsf(padSteer)>0.12f)steer=padSteer;
+  throttle=std::max(throttle,padThrottle);
+  brake=std::max(brake,padBrake);
+  handbrake=handbrake||IsGamepadButtonDown(0,GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+  boost=boost||IsGamepadButtonDown(0,GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
+ } 
+ boost=boost&&player.nitro>0.5f;
  float maxSpeed=mode==ARCADE?53.0f:mode==BALANCED?46.0f:39.0f;
  float accel=mode==ARCADE?27.0f:mode==BALANCED?22.0f:17.0f;
  Surface surface=surfaceAt(player.p);
@@ -224,7 +235,7 @@ int main(){
   if(screen==RACING){
    if(countdown>0)countdown-=dt;else{raceTime+=dt;updatePlayer(dt);updateAI(dt);}
    updateParticles(dt);
-   if(IsKeyPressed(KEY_ESCAPE))screen=PAUSED;if(IsKeyPressed(KEY_C))cameraMode=(cameraMode+1)%3;if(IsKeyPressed(KEY_M))showMap=!showMap;if(IsKeyPressed(KEY_R)){resetRace();}
+   if(IsKeyPressed(KEY_ESCAPE)||(IsGamepadAvailable(0)&&IsGamepadButtonPressed(0,GAMEPAD_BUTTON_MIDDLE_RIGHT)))screen=PAUSED;if(IsKeyPressed(KEY_C))cameraMode=(cameraMode+1)%3;if(IsKeyPressed(KEY_M))showMap=!showMap;if(IsKeyPressed(KEY_R)){resetRace();}
   }
   if(screen==PAUSED&&IsKeyPressed(KEY_ESCAPE))screen=RACING;
   BeginDrawing();ClearBackground(Color{112,171,215,255});
