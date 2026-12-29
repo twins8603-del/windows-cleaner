@@ -19,13 +19,14 @@ enum DriveMode{ARCADE,BALANCED,SIMULATION};
 enum Surface{ASPHALT,GRASS,GRAVEL};
 struct Car{
  Vector3 p{}; float yaw=0,speed=0,steer=0,slip=0,rpm=900,nitro=100;
- float damage=0; int gear=1; Color color=BLUE; bool ai=false; float skill=1;
+ float damage=0; int gear=1; Color color=BLUE; bool ai=false; float skill=1; int modelIndex=0;
 };
 struct Particle{Vector3 p{},v{};float life=0,size=0;Color color=WHITE;};
 static Screen screen=TITLE;static DriveMode mode=BALANCED;
 static Car player;static std::vector<Car> rivals;static std::vector<Particle> particles;
 static int cameraMode=0,currentLap=1,totalLaps=3;static float raceTime=0,countdown=3,lapStart=0,bestLap=0,lastProgress=0;
 static bool showMap=true,nightMode=false;static float worldClock=0;
+static Model vehicleModels[3]{}; static bool vehicleModelLoaded[3]{}; static float vehicleModelScale[3]={1,1,1};
 static const Color asphaltA={49,53,61,255},asphaltB={56,60,68,255};
 
 static Vector3 trackPoint(float a,float lane=0){
@@ -41,7 +42,7 @@ static void addParticle(Vector3 p,Vector3 v,float life,float size,Color c){if(pa
 static void resetRace(){
  player={};player.p=trackPoint(0,-3.8f);player.yaw=0.0f;player.color=Color{20,155,255,255};player.nitro=100;
  rivals.clear();Color colors[]={RED,ORANGE,GOLD,GREEN,PURPLE,MAGENTA};
- for(int i=0;i<6;i++){float a=-0.14f-i*0.105f;Car c;c.p=trackPoint(a,(i%2?4.0f:-4.0f));c.yaw=atan2f(-RX*sinf(a),RZ*cosf(a));c.color=colors[i];c.ai=true;c.skill=0.91f+0.025f*i;c.speed=0;rivals.push_back(c);}
+ for(int i=0;i<6;i++){float a=-0.14f-i*0.105f;Car c;c.p=trackPoint(a,(i%2?4.0f:-4.0f));c.yaw=atan2f(-RX*sinf(a),RZ*cosf(a));c.color=colors[i];c.ai=true;c.modelIndex=i%3;c.skill=0.91f+0.025f*i;c.speed=0;rivals.push_back(c);}
  particles.clear();raceTime=0;countdown=3;currentLap=1;lapStart=0;bestLap=0;lastProgress=0;
 }
 static void drawTree(Vector3 p,float h,float r){
@@ -100,9 +101,27 @@ static void drawTrack(){
  DrawCubeV({s.x-ROAD*0.62f,3.5f,s.z-ROAD*0.72f},{0.8f,7,0.8f},Color{25,31,42,255});
  DrawCubeV({s.x+ROAD*0.62f,3.5f,s.z-ROAD*0.72f},{0.8f,7,0.8f},Color{25,31,42,255});
 }
+static void loadVehicleModels(){
+ const char* paths[3]={"assets/models/sedan_sports.glb","assets/models/sedan.glb","assets/models/suv.glb"};
+ for(int i=0;i<3;i++){
+  if(!FileExists(paths[i])){TraceLog(LOG_WARNING,"Vehicle model missing: %s",paths[i]);continue;}
+  vehicleModels[i]=LoadModel(paths[i]);
+  if(vehicleModels[i].meshCount<=0){TraceLog(LOG_WARNING,"Could not load vehicle model: %s",paths[i]);continue;}
+  BoundingBox b=GetModelBoundingBox(vehicleModels[i]);
+  float dx=std::max(0.001f,b.max.x-b.min.x),dy=std::max(0.001f,b.max.y-b.min.y),dz=std::max(0.001f,b.max.z-b.min.z);
+  vehicleModelScale[i]=std::min({2.25f/dx,0.90f/dy,4.35f/dz});
+  vehicleModelLoaded[i]=true;
+  TraceLog(LOG_INFO,"Loaded CC0 vehicle model: %s",paths[i]);
+ }
+}
 static void drawCar(const Car& c,bool hero=false){
  // Soft contact shadow grounds each vehicle against the track.
  DrawCylinder({c.p.x,0.12f,c.p.z},1.65f,1.65f,0.035f,16,Fade(BLACK,0.24f));
+ if(c.modelIndex>=0 && c.modelIndex<3 && vehicleModelLoaded[c.modelIndex]){
+  float sc=vehicleModelScale[c.modelIndex];
+  DrawModelEx(vehicleModels[c.modelIndex],{c.p.x,0.22f,c.p.z},{0,1,0},-c.yaw*RAD2DEG,{sc,sc,sc},c.color);
+  return;
+ }
  rlPushMatrix();rlTranslatef(c.p.x,0.9f,c.p.z);rlRotatef(-c.yaw*RAD2DEG,0,1,0);
  Color body=c.color;
  DrawCubeV({0,0,0},{2.25f,0.82f,4.35f},body);
@@ -259,7 +278,7 @@ static void drawScene(){
  EndMode3D();
 }
 int main(){
- SetConfigFlags(FLAG_MSAA_4X_HINT|FLAG_VSYNC_HINT);InitWindow(SW,SH,"ULTIMATE RACING WORLD - Enhanced Edition");SetTargetFPS(120);resetRace();
+ SetConfigFlags(FLAG_MSAA_4X_HINT|FLAG_VSYNC_HINT);InitWindow(SW,SH,"ULTIMATE RACING WORLD - Enhanced Edition");SetTargetFPS(120);loadVehicleModels();resetRace();
  while(!WindowShouldClose()){
   float dt=std::min(GetFrameTime(),0.033f);worldClock+=dt;
   if(screen==RACING){
@@ -290,5 +309,6 @@ int main(){
   }
   EndDrawing();
  }
+ for(int i=0;i<3;i++)if(vehicleModelLoaded[i])UnloadModel(vehicleModels[i]);
  CloseWindow();return 0;
 }
