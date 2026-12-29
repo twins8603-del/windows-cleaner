@@ -148,7 +148,7 @@ static void loadEnvironmentModels(){
   TraceLog(LOG_INFO,"Loaded CC0 landscape model: %s",paths[i]);
  }
 }
-static void drawEnvironmentModel(int index,Vector3 pos,float yaw=0.0f,float scaleMul=1.0f){
+static void drawEnvironmentModel(int index,Vector3 pos,float yaw,float scaleMul){
  if(index<0||index>=7||!environmentModelLoaded[index])return;
  float sc=environmentModelScale[index]*scaleMul;
  DrawModelEx(environmentModels[index],pos,{0,1,0},yaw,{sc,sc,sc},WHITE);
