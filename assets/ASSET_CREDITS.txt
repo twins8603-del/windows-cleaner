@@ -16,3 +16,14 @@ GitHub mirror, pinned to commit:
 6eff5b79357bff6bf9b578f7a50b29d8cb42ed74
 
 The models are distributed under CC0. Credit is appreciated but not required.
+
+Landscape models:
+- tree_pine.glb, tree_oak.glb, tree_palm.glb
+- rock_large.glb, rock_medium.glb
+- building_house.glb, building_tower.glb
+
+Original source repository: https://github.com/syuhei176/ai-game-assets
+Original creators: Kenney (Nature Kit, City Kit, Tower Defense Kit)
+License: Creative Commons Zero 1.0 Universal (CC0 1.0)
+Pinned source revision: ebfd758dea8db5793c765cc72564efadb36a4ed0
+The source repository identifies these environment models as CC0.
