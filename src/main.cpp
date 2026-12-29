@@ -37,7 +37,7 @@ static float trackAngle(Vector3 p){return atan2f(p.z/RZ,p.x/RX);}
 static float trackRadius(Vector3 p){return sqrtf((p.x*p.x)/(RX*RX)+(p.z*p.z)/(RZ*RZ));}
 static Surface surfaceAt(Vector3 p){float r=trackRadius(p);if(r<1.0f)return ASPHALT;if(r<1.24f)return GRAVEL;return GRASS;}
 static Vector3 forward(float yaw){return {sinf(yaw),0,cosf(yaw)};}
-static void addParticle(Vector3 p,Vector3 v,float life,float size,Color c){if(particles.size()<550)particles.push_back({p,v,life,size,c});}
+static void addParticle(Vector3 p,Vector3 v,float life,float size,Color c){if(particles.size()<360)particles.push_back({p,v,life,size,c});}
 static void resetRace(){
  player={};player.p=trackPoint(0,-3.8f);player.yaw=0.0f;player.color=Color{20,155,255,255};player.nitro=100;
  rivals.clear();Color colors[]={RED,ORANGE,GOLD,GREEN,PURPLE,MAGENTA};
@@ -49,18 +49,18 @@ static void drawTree(Vector3 p,float h,float r){
  DrawSphere({p.x,p.y+h,p.z},r,Color{35,104,53,255});
  DrawSphere({p.x-r*0.35f,p.y+h*0.75f,p.z+r*0.15f},r*0.68f,Color{44,129,62,255});
 }
-static void drawLandscape(){
+static void drawLandscape(Vector3 focus){
  DrawPlane({0,-0.6f,0},{520,520},Color{65,123,69,255});
  // Distant mountain ridges and rocky outcrops.
- for(int i=0;i<26;i++){
-  float a=2*URW_PI*i/26;float d=170+(i%4)*16;float x=cosf(a)*d,z=sinf(a)*d;
+ for(int i=0;i<18;i++){
+  float a=2*URW_PI*i/18;float d=170+(i%4)*16;float x=cosf(a)*d,z=sinf(a)*d;
   float h=28+(i%6)*8;DrawCylinder({x,h*0.40f,z},19+(i%4)*3,1.5f,h,7,Color{86,105,112,255});
   DrawSphere({x,h*0.78f,z},20+(i%3)*4,Color{105,124,128,255});
  }
  // Forest belts and varied roadside scenery.
- for(int i=0;i<100;i++){
+ for(int i=0;i<72;i++){
   float a=i*2.39996f;float d=88+(i%7)*8;Vector3 p={cosf(a)*d,0,sinf(a)*d};
-  if(fabsf(trackRadius(p)-1.0f)>0.23f)drawTree(p,5.0f+(i%4),2.8f+(i%3)*0.5f);
+  if(fabsf(trackRadius(p)-1.0f)>0.23f && (p.x-focus.x)*(p.x-focus.x)+(p.z-focus.z)*(p.z-focus.z)<190.0f*190.0f)drawTree(p,5.0f+(i%4),2.8f+(i%3)*0.5f);
  }
  // A reflective lake, small buildings, grandstands and lighting towers.
  DrawCubeV({-118,-0.25f,45},{58,0.3f,92},Color{47,133,169,255});
@@ -76,8 +76,8 @@ static void drawLandscape(){
  }
 }
 static void drawTrack(){
- for(int i=0;i<320;i++){
-  float a=2*URW_PI*i/320,b=2*URW_PI*(i+1)/320;Vector3 p=trackPoint((a+b)*0.5f);
+ for(int i=0;i<240;i++){
+  float a=2*URW_PI*i/240,b=2*URW_PI*(i+1)/240;Vector3 p=trackPoint((a+b)*0.5f);
   Vector3 pa=trackPoint(a),pb=trackPoint(b);float dx=pb.x-pa.x,dz=pb.z-pa.z;
   float seg=sqrtf(dx*dx+dz*dz),yaw=atan2f(dx,dz);
   rlPushMatrix();rlTranslatef(p.x,0,p.z);rlRotatef(yaw*RAD2DEG,0,1,0);
@@ -91,8 +91,8 @@ static void drawTrack(){
   rlPopMatrix();
  }
  // Safety barriers follow the road's outer edge.
- for(int i=0;i<160;i++){
-  float a=2*URW_PI*i/160;Vector3 p=trackPoint(a,ROAD+2.2f);
+ for(int i=0;i<120;i++){
+  float a=2*URW_PI*i/120;Vector3 p=trackPoint(a,ROAD+2.2f);
   DrawCubeV({p.x,0.75f,p.z},{1.1f,1.45f,2.8f},(i/5)%2?Color{220,224,228,255}:Color{190,42,43,255});
  }
  // Start / finish gantry.
@@ -129,7 +129,7 @@ static void collideCars(Car& a,Car& b){
  if(d<minD&&d>0.001f){
   Vector3 n=vmul(delta,1.0f/d);float overlap=minD-d;
   a.p=vadd(a.p,vmul(n,overlap*0.58f));b.p=vadd(b.p,vmul(n,-overlap*0.42f));
-  float closing=std::max(0.0f,a.speed-b.speed);a.speed*=0.78f;b.speed*=0.91f;
+  float closing=fabsf(a.speed-b.speed);a.speed*=0.76f;b.speed*=0.88f;
   a.yaw+=clampf(n.x*0.07f,-0.12f,0.12f);a.damage=clampf(a.damage+overlap*0.7f+closing*0.012f,0,100);
   for(int i=0;i<7;i++)addParticle(vadd(a.p,{0,0.6f,0}),{(GetRandomValue(-100,100)/100.0f)*3,1.5f,(GetRandomValue(-100,100)/100.0f)*3},0.35f,0.12f,Color{255,176,73,255});
  }
@@ -171,14 +171,14 @@ static void updatePlayer(float dt){
  float drag=surface==ASPHALT?0.48f:surface==GRAVEL?2.8f:5.0f;
  player.speed-=player.speed*drag*dt*0.035f;
  if(!throttle&&!brake)player.speed-=player.speed*0.22f*dt;
- player.speed=clampf(player.speed,-13,maxSpeed);
+ player.speed=clampf(player.speed,-13,maxSpeed);\n // Mild stability control reduces snap-spin without removing player control.\n if(!handbrake && fabsf(player.speed)>8.0f)player.slip*=std::max(0.0f,1.0f-1.7f*dt);
  float speedFactor=clampf(fabsf(player.speed)/34.0f,0.12f,1.25f);
  float steeringResponse=(mode==ARCADE?2.35f:mode==BALANCED?1.95f:1.5f);
  float desiredSteer=steer*steeringResponse*speedFactor*(handbrake?1.45f:1.0f)*grip;
  player.steer+=(desiredSteer-player.steer)*clampf(dt*(handbrake?5.0f:8.0f),0,1);
- float yawRate=player.steer*(0.28f+fabsf(player.speed)*0.022f);
+ float yawRate=player.steer*(0.24f+fabsf(player.speed)*0.019f);\n yawRate=clampf(yawRate,-1.65f,1.65f);
  player.yaw+=yawRate*dt*(player.speed>=0?1.0f:-1.0f);
- player.slip+=(handbrake?steer*0.75f:0-player.slip)*clampf(dt*2.6f,0,1);
+ player.slip+=((handbrake?steer*0.75f:0.0f)-player.slip)*clampf(dt*(handbrake?3.8f:5.0f),0,1);
  player.yaw+=player.slip*dt*clampf(fabsf(player.speed)/22,0,1);
  Vector3 f=forward(player.yaw);player.p.x+=f.x*player.speed*dt;player.p.z+=f.z*player.speed*dt;
  if(surface!=ASPHALT){
@@ -191,7 +191,7 @@ static void updatePlayer(float dt){
  float radial=trackRadius(player.p);
  if(radial>1.02f){player.speed*=1.0f-(radial>1.22f?1.3f:0.52f)*dt;player.damage=clampf(player.damage+(radial>1.24f?2.0f:0.35f)*dt,0,100);}
  if(radial>1.31f){Vector3 inward=normXZ({-player.p.x,0,-player.p.z});player.p=vadd(player.p,vmul(inward,(radial-1.31f)*12*dt));player.speed*=0.88f;}
- for(auto& c:rivals)collideCars(player,c);
+ for(auto& c:rivals)collideCars(player,c);\n for(size_t i=0;i<rivals.size();i++)for(size_t j=i+1;j<rivals.size();j++)collideCars(rivals[i],rivals[j]);
  float angle=trackAngle(player.p);float progress=angle;if(progress<0)progress+=2*URW_PI;
  if(lastProgress>5.7f&&progress<0.45f){currentLap++;float lap=raceTime-lapStart;if(lap>8&&(bestLap==0||lap<bestLap))bestLap=lap;lapStart=raceTime;if(currentLap>totalLaps)screen=FINISH;}
  lastProgress=progress;
@@ -218,7 +218,7 @@ static void drawHUD(){
  DrawText(mode==ARCADE?"ARCADE":mode==BALANCED?"BALANCED":"SIMULATION",SW-290,34,18,WHITE);
  DrawText(surfaceAt(player.p)==ASPHALT?"ASPHALT":surfaceAt(player.p)==GRAVEL?"GRAVEL":"GRASS",SW-290,62,15,GOLD);
  drawMiniMap();
- DrawText("WASD/ARROWS DRIVE   SPACE DRIFT   SHIFT NITRO   C CAMERA   M MAP",SW/2-320,SH-35,15,WHITE);
+ DrawText("WASD DRIVE   SPACE HANDBRAKE   SHIFT NITRO   C CAMERA   M MAP   R RESTART",SW/2-350,SH-35,15,WHITE);
 }
 static void drawScene(){
  Camera3D cam{};cam.up={0,1,0};cam.fovy=62;cam.projection=CAMERA_PERSPECTIVE;
@@ -226,7 +226,7 @@ static void drawScene(){
  if(cameraMode==0){cam.position={player.p.x-f.x*15,7.5f,player.p.z-f.z*15};cam.target={player.p.x+f.x*7,1.0f,player.p.z+f.z*7};}
  else if(cameraMode==1){cam.position={player.p.x-f.x*3,2.5f,player.p.z-f.z*3};cam.target={player.p.x+f.x*15,1.7f,player.p.z+f.z*15};}
  else{cam.position={player.p.x,65,player.p.z};cam.target=player.p;}
- BeginMode3D(cam);drawLandscape();drawTrack();for(auto& c:rivals)drawCar(c);drawCar(player,true);drawParticles();EndMode3D();
+ BeginMode3D(cam);drawLandscape(player.p);drawTrack();for(auto& c:rivals)drawCar(c);drawCar(player,true);drawParticles();EndMode3D();
 }
 int main(){
  SetConfigFlags(FLAG_MSAA_4X_HINT|FLAG_VSYNC_HINT);InitWindow(SW,SH,"ULTIMATE RACING WORLD - Enhanced Edition");SetTargetFPS(120);resetRace();
@@ -246,7 +246,7 @@ int main(){
    DrawText("ENHANCED EDITION  -  DRIVE BEYOND THE LIMIT",SW/2-310,302,22,LIGHTGRAY);
    DrawRectangleRounded({SW/2-230,390,460,65},0.18f,12,Color{16,125,194,255});DrawText("ENTER  -  START RACE",SW/2-170,408,26,WHITE);
    DrawText("1 ARCADE     2 BALANCED     3 SIMULATION",SW/2-245,490,21,WHITE);
-   DrawText("NEW: DRIFT PHYSICS  /  NITRO  /  SCENIC MAP  /  PARTICLES",SW/2-335,550,18,SKYBLUE);
+   DrawText("RACE FEATURES: AI RIVALS  /  DRIFT PHYSICS  /  NITRO  /  DAMAGE",SW/2-340,550,18,SKYBLUE);\n   DrawText("3 CAMERA VIEWS  -  MINIMAP  -  3 HANDLING PRESETS",SW/2-285,582,18,LIGHTGRAY);
    if(IsKeyPressed(KEY_ONE))mode=ARCADE;if(IsKeyPressed(KEY_TWO))mode=BALANCED;if(IsKeyPressed(KEY_THREE))mode=SIMULATION;
    if(IsKeyPressed(KEY_ENTER)){resetRace();screen=RACING;}
   }else{
