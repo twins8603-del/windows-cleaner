@@ -19,13 +19,13 @@ enum DriveMode{ARCADE,BALANCED,SIMULATION};
 enum Surface{ASPHALT,GRASS,GRAVEL};
 struct Car{
  Vector3 p{}; float yaw=0,speed=0,steer=0,slip=0,rpm=900,nitro=100;
- float damage=0; int gear=1; Color color=BLUE; bool ai=false; float skill=1; int modelIndex=0;
+ float damage=0; float throttleInput=0,brakeInput=0,visualRoll=0,wheelSpin=0; int gear=1; Color color=BLUE; bool ai=false; float skill=1; int modelIndex=0;
 };
 struct Particle{Vector3 p{},v{};float life=0,size=0;Color color=WHITE;};
 static Screen screen=TITLE;static DriveMode mode=BALANCED;
 static Car player;static std::vector<Car> rivals;static std::vector<Particle> particles;
 static int cameraMode=0,currentLap=1,totalLaps=3;static float raceTime=0,countdown=3,lapStart=0,bestLap=0,lastProgress=0;
-static bool showMap=true,nightMode=false;static float worldClock=0;
+static bool showMap=true,nightMode=false;static float worldClock=0,impactShake=0;
 static Model vehicleModels[3]{}; static bool vehicleModelLoaded[3]{}; static float vehicleModelScale[3]={1,1,1};
 static Model environmentModels[7]{}; static bool environmentModelLoaded[7]{}; static float environmentModelScale[7]={1,1,1,1,1,1,1};
 static const Color asphaltA={49,53,61,255},asphaltB={56,60,68,255};
@@ -41,7 +41,7 @@ static Surface surfaceAt(Vector3 p){float r=trackRadius(p);if(r<1.0f)return ASPH
 static Vector3 forward(float yaw){return {sinf(yaw),0,cosf(yaw)};}
 static void addParticle(Vector3 p,Vector3 v,float life,float size,Color c){if(particles.size()<360)particles.push_back({p,v,life,size,c});}
 static void resetRace(){
- player={};player.p=trackPoint(0,-3.8f);player.yaw=0.0f;player.color=Color{20,155,255,255};player.nitro=100;
+ player={};player.p=trackPoint(0,-3.8f);player.yaw=0.0f;player.color=Color{20,155,255,255};player.nitro=100;impactShake=0;
  rivals.clear();Color colors[]={RED,ORANGE,GOLD,GREEN,PURPLE,MAGENTA};
  for(int i=0;i<6;i++){float a=-0.14f-i*0.105f;Car c;c.p=trackPoint(a,(i%2?4.0f:-4.0f));c.yaw=atan2f(-RX*sinf(a),RZ*cosf(a));c.color=colors[i];c.ai=true;c.modelIndex=i%3;c.skill=0.91f+0.025f*i;c.speed=0;rivals.push_back(c);}
  particles.clear();raceTime=0;countdown=3;currentLap=1;lapStart=0;bestLap=0;lastProgress=0;
@@ -61,17 +61,17 @@ static void drawLandscape(Vector3 focus){
   DrawSphere({x,h*0.78f,z},20+(i%3)*4,Color{105,124,128,255});
  }
  // Real CC0 low-poly 3D forest: varied tree silhouettes and natural spacing.
- for(int i=0;i<78;i++){
-  float a=i*2.39996f;float d=91+(i%9)*7.2f;Vector3 p={cosf(a)*d,0,sinf(a)*d};
+ for(int i=0;i<96;i++){
+  float a=i*2.39996f;float d=94+(i%11)*7.8f;Vector3 p={cosf(a)*d,0,sinf(a)*d};
   float dist2=(p.x-focus.x)*(p.x-focus.x)+(p.z-focus.z)*(p.z-focus.z);
-  if(fabsf(trackRadius(p)-1.0f)>0.23f && dist2<210.0f*210.0f){
+  if(fabsf(trackRadius(p)-1.0f)>0.23f && dist2<175.0f*175.0f){
    int tree=i%3;
    if(environmentModelLoaded[tree])drawEnvironmentModel(tree,p,(float)((i*47)%360),(0.86f+(i%5)*0.08f));
    else drawTree(p,5.0f+(i%4),2.8f+(i%3)*0.5f);
   }
  }
  // Natural rock clusters along the outer terrain.
- for(int i=0;i<24;i++){
+ for(int i=0;i<32;i++){
   float a=i*2.39996f+0.4f,d=79+(i%6)*13.0f;Vector3 p={cosf(a)*d,0,sinf(a)*d};
   if(fabsf(trackRadius(p)-1.0f)>0.30f && (i%3!=0))drawEnvironmentModel(3+(i%2),p,(float)((i*31)%360),0.8f+(i%4)*0.15f);
  }
@@ -154,11 +154,14 @@ static void drawEnvironmentModel(int index,Vector3 pos,float yaw,float scaleMul)
  DrawModelEx(environmentModels[index],pos,{0,1,0},yaw,{sc,sc,sc},WHITE);
 }
 static void drawCar(const Car& c,bool hero=false){
- // Soft contact shadow grounds each vehicle against the track.
+ // Small suspension movement and steering lean make the cars feel less static.
+ float bounce=sinf(worldClock*13.0f+c.p.x*0.07f)*0.035f*clampf(fabsf(c.speed)/18.0f,0,1);
  DrawCylinder({c.p.x,0.12f,c.p.z},1.65f,1.65f,0.035f,16,Fade(BLACK,0.24f));
  if(c.modelIndex>=0 && c.modelIndex<3 && vehicleModelLoaded[c.modelIndex]){
   float sc=vehicleModelScale[c.modelIndex];
-  DrawModelEx(vehicleModels[c.modelIndex],{c.p.x,0.22f,c.p.z},{0,1,0},-c.yaw*RAD2DEG,{sc,sc,sc},c.color);
+  DrawModelEx(vehicleModels[c.modelIndex],{c.p.x,0.22f+bounce,c.p.z},{0,1,0},-c.yaw*RAD2DEG,{sc,sc,sc},c.color);
+  if(hero&&fabsf(c.speed)>2.0f){Vector3 rear=forward(c.yaw);Color lamp=c.brakeInput>0.15f?Color{255,35,24,210}:Color{255,65,35,100};DrawSphere({c.p.x-rear.x*2.05f,0.72f+bounce,c.p.z-rear.z*2.05f},0.19f,lamp);}
+  if(hero&&c.nitro>0&&IsKeyDown(KEY_LEFT_SHIFT)){Vector3 back=forward(c.yaw);for(int k=-1;k<=1;k+=2){Vector3 flame={c.p.x-back.x*2.45f+k*0.48f,0.58f+bounce,c.p.z-back.z*2.45f};DrawSphere(flame,0.22f+0.08f*sinf(worldClock*28+k),Color{70,190,255,190});}}
   return;
  }
  rlPushMatrix();rlTranslatef(c.p.x,0.9f,c.p.z);rlRotatef(-c.yaw*RAD2DEG,0,1,0);
@@ -189,7 +192,7 @@ static void collideCars(Car& a,Car& b){
  if(d<minD&&d>0.001f){
   Vector3 n=vmul(delta,1.0f/d);float overlap=minD-d;
   a.p=vadd(a.p,vmul(n,overlap*0.58f));b.p=vadd(b.p,vmul(n,-overlap*0.42f));
-  float closing=fabsf(a.speed-b.speed);a.speed*=0.76f;b.speed*=0.88f;
+  float closing=fabsf(a.speed-b.speed);a.speed*=0.76f;b.speed*=0.88f;impactShake=std::max(impactShake,clampf(closing*0.012f+overlap*0.04f,0.12f,0.8f));
   a.yaw+=clampf(n.x*0.07f,-0.12f,0.12f);a.damage=clampf(a.damage+overlap*0.7f+closing*0.012f,0,100);
   for(int i=0;i<7;i++)addParticle(vadd(a.p,{0,0.6f,0}),{(GetRandomValue(-100,100)/100.0f)*3,1.5f,(GetRandomValue(-100,100)/100.0f)*3},0.35f,0.12f,Color{255,176,73,255});
  }
@@ -214,13 +217,17 @@ static void updatePlayer(float dt){
   float padSteer=GetGamepadAxisMovement(0,GAMEPAD_AXIS_LEFT_X);
   float padThrottle=(GetGamepadAxisMovement(0,GAMEPAD_AXIS_RIGHT_TRIGGER)+1.0f)*0.5f;
   float padBrake=(GetGamepadAxisMovement(0,GAMEPAD_AXIS_LEFT_TRIGGER)+1.0f)*0.5f;
-  if(fabsf(padSteer)>0.12f)steer=padSteer;
-  throttle=std::max(throttle,padThrottle);
-  brake=std::max(brake,padBrake);
+  if(fabsf(padSteer)>0.08f){float sign=padSteer<0?-1.0f:1.0f;float magnitude=(fabsf(padSteer)-0.08f)/0.92f;steer=sign*magnitude*magnitude;}
+  throttle=std::max(throttle,clampf((padThrottle-0.04f)/0.96f,0,1));
+  brake=std::max(brake,clampf((padBrake-0.04f)/0.96f,0,1));
   handbrake=handbrake||IsGamepadButtonDown(0,GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
   boost=boost||IsGamepadButtonDown(0,GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
  } 
  boost=boost&&player.nitro>0.5f;
+ // Smooth pedal inputs remove abrupt digital jolts while keeping steering immediate.
+ player.throttleInput+=(throttle-player.throttleInput)*clampf(dt*11.0f,0,1);
+ player.brakeInput+=(brake-player.brakeInput)*clampf(dt*16.0f,0,1);
+ throttle=player.throttleInput; brake=player.brakeInput;
  float maxSpeed=mode==ARCADE?53.0f:mode==BALANCED?46.0f:39.0f;
  float accel=mode==ARCADE?27.0f:mode==BALANCED?22.0f:17.0f;
  Surface surface=surfaceAt(player.p);
@@ -234,15 +241,17 @@ static void updatePlayer(float dt){
  player.speed=clampf(player.speed,-13,maxSpeed);
  // Mild stability control reduces snap-spin without removing player control.
  if(!handbrake && fabsf(player.speed)>8.0f)player.slip*=std::max(0.0f,1.0f-1.7f*dt);
- float speedFactor=clampf(fabsf(player.speed)/34.0f,0.12f,1.25f);
- float steeringResponse=(mode==ARCADE?2.35f:mode==BALANCED?1.95f:1.5f);
- float desiredSteer=steer*steeringResponse*speedFactor*(handbrake?1.45f:1.0f)*grip;
- player.steer+=(desiredSteer-player.steer)*clampf(dt*(handbrake?5.0f:8.0f),0,1);
- float yawRate=player.steer*(0.24f+fabsf(player.speed)*0.019f);
- yawRate=clampf(yawRate,-1.65f,1.65f);
+ float speedFactor=clampf(fabsf(player.speed)/27.0f,0.38f,1.18f);
+ float steeringResponse=(mode==ARCADE?2.55f:mode==BALANCED?2.25f:1.95f);
+ float desiredSteer=steer*steeringResponse*speedFactor*(handbrake?1.35f:1.0f)*grip;
+ player.steer+=(desiredSteer-player.steer)*clampf(dt*(handbrake?11.0f:14.0f),0,1);
+ float yawRate=player.steer*(0.34f+fabsf(player.speed)*0.014f);
+ yawRate=clampf(yawRate,-1.85f,1.85f);
  player.yaw+=yawRate*dt*(player.speed>=0?1.0f:-1.0f);
  player.slip+=((handbrake?steer*0.75f:0.0f)-player.slip)*clampf(dt*(handbrake?3.8f:5.0f),0,1);
  player.yaw+=player.slip*dt*clampf(fabsf(player.speed)/22,0,1);
+ player.visualRoll+=( -steer*clampf(fabsf(player.speed)/35.0f,0,1)*0.10f-player.visualRoll)*clampf(dt*7.0f,0,1);
+ player.wheelSpin+=player.speed*dt*0.85f;
  Vector3 f=forward(player.yaw);player.p.x+=f.x*player.speed*dt;player.p.z+=f.z*player.speed*dt;
  if(surface!=ASPHALT){
   player.speed*=1.0f-(surface==GRAVEL?0.22f:0.48f)*dt;
@@ -300,9 +309,11 @@ static void drawScene(){
  else if(cameraMode==1){desiredPos={player.p.x-f.x*2.4f,2.65f,player.p.z-f.z*2.4f};desiredTarget={player.p.x+f.x*22,1.7f,player.p.z+f.z*22};}
  else{desiredPos={player.p.x+1.5f,72,player.p.z+1.5f};desiredTarget=player.p;}
  if(!cameraReady){smoothCameraPos=desiredPos;smoothCameraTarget=desiredTarget;cameraReady=true;}
- float blend=clampf(GetFrameTime()*5.5f,0,1);
+ float blend=clampf(GetFrameTime()*8.0f,0,1);
  smoothCameraPos=vadd(smoothCameraPos,vmul({desiredPos.x-smoothCameraPos.x,desiredPos.y-smoothCameraPos.y,desiredPos.z-smoothCameraPos.z},blend));
  smoothCameraTarget=vadd(smoothCameraTarget,vmul({desiredTarget.x-smoothCameraTarget.x,desiredTarget.y-smoothCameraTarget.y,desiredTarget.z-smoothCameraTarget.z},blend));
+ impactShake=std::max(0.0f,impactShake-GetFrameTime()*1.8f);
+ if(impactShake>0){float jx=(GetRandomValue(-100,100)/100.0f)*impactShake;float jy=(GetRandomValue(-100,100)/100.0f)*impactShake*0.45f;smoothCameraPos.x+=jx;smoothCameraPos.y+=jy;}
  cam.position=smoothCameraPos;cam.target=smoothCameraTarget;
  BeginMode3D(cam);
  drawLandscape(player.p);
@@ -336,6 +347,7 @@ int main(){
    DrawText("1 ARCADE     2 BALANCED     3 SIMULATION",SW/2-245,490,21,WHITE);
    DrawText("RACE FEATURES: AI RIVALS  /  DRIFT PHYSICS  /  NITRO  /  DAMAGE",SW/2-340,550,18,SKYBLUE);
    DrawText("3 CAMERA VIEWS  -  MINIMAP  -  3 HANDLING PRESETS",SW/2-285,582,18,LIGHTGRAY);
+   DrawText("STEERING RESPONSE IMPROVED  /  SMOOTH PEDALS  /  CAR ANIMATION",SW/2-320,690,16,Color{170,220,255,255});
    DrawText("CHASE CAMERA  /  COCKPIT CAMERA  /  OVERHEAD MAP",SW/2-260,618,17,Color{194,213,228,255});
    DrawText("TIP: BRAKE BEFORE CORNERS, THEN ACCELERATE OUT",SW/2-270,650,17,GOLD);
    if(IsKeyPressed(KEY_ONE))mode=ARCADE;if(IsKeyPressed(KEY_TWO))mode=BALANCED;if(IsKeyPressed(KEY_THREE))mode=SIMULATION;
