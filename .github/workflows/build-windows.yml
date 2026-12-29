@@ -51,6 +51,22 @@ jobs:
             if ($actual -ne $models[$name]) { throw "Checksum mismatch for $name.glb" }
           }
 
+      - name: Download CC0 3D landscape assets
+        shell: pwsh
+        run: |
+          $envDir = Join-Path $env:GAME_SOURCE "assets/environment"
+          New-Item -ItemType Directory -Force -Path $envDir | Out-Null
+          $base = "https://raw.githubusercontent.com/syuhei176/ai-game-assets/ebfd758dea8db5793c765cc72564efadb36a4ed0/models/environment"
+          $models = @(
+            "tree_pine", "tree_oak", "tree_palm",
+            "rock_large", "rock_medium", "building_house", "building_tower"
+          )
+          foreach ($name in $models) {
+            $destination = Join-Path $envDir "$name.glb"
+            Invoke-WebRequest -Uri "$base/$name.glb" -OutFile $destination
+            if ((Get-Item $destination).Length -lt 1000) { throw "Landscape model download looks incomplete: $name.glb" }
+          }
+
       - name: Configure
         run: cmake -S "$env:GAME_SOURCE" -B build -A x64
 
