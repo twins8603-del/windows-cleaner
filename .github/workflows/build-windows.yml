@@ -1,0 +1,25 @@
+name: Build Windows Game
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item build/Release/UltimateRacingWorld.exe release/
+          Compress-Archive -Path release/* -DestinationPath UltimateRacingWorld-Windows.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltimateRacingWorld-Windows
+          path: UltimateRacingWorld-Windows.zip
+          if-no-files-found: error
