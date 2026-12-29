@@ -1,8 +1,8 @@
 # ULTIMATE RACING WORLD — Enhanced Edition
 
-Native C++20 3D racing prototype using raylib. The current upgrade adds more responsive steering, selectable handling presets, drift/handbrake behavior, nitro boost, road-surface grip, off-road drag, car-to-car impact response, damage feedback, dust and tire-smoke particles, a minimap, and a larger scenic circuit with mountains, trees, a lake, trackside structures, barriers, and lighting props.
+Native C++20 3D racing prototype using raylib. This upgrade adds keyboard and controller input, speed-sensitive steering, drift/handbrake behavior, nitro, surface-aware grip and drag, impact response and damage, tire smoke and dust, a minimap, and a scenic circuit with mountains, forest, lake, stands, barriers, and trackside lighting.
 
-## Controls
+## Keyboard
 - W / Up: accelerate
 - S / Down: brake / reverse
 - A / Left and D / Right: steer
@@ -13,10 +13,18 @@ Native C++20 3D racing prototype using raylib. The current upgrade adds more res
 - R: restart race
 - Escape: pause / resume
 
+## Controller
+- Left stick: steer
+- Right trigger: accelerate
+- Left trigger: brake
+- South face button: handbrake
+- East face button: nitro
+- Menu button: pause
+
 ## Handling presets
 Choose Arcade, Balanced, or Simulation on the title screen with keys 1, 2, or 3.
 
 ## Build
 `cmake -S . -B build` then `cmake --build build --config Release`.
 
-A GitHub Actions workflow builds a Windows x64 executable and packages it as a downloadable artifact.
+GitHub Actions builds a Windows x64 executable and packages it as an artifact.
