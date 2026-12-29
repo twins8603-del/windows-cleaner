@@ -5,9 +5,9 @@
 #include <vector>
 
 static constexpr int SW=1440, SH=900;
-static constexpr float PI=3.14159265f, RX=68.0f, RZ=47.0f, ROAD=15.0f;
+static constexpr float URW_PI=3.14159265f, RX=68.0f, RZ=47.0f, ROAD=15.0f;
 static float clampf(float v,float lo,float hi){return std::max(lo,std::min(hi,v));}
-static float wrap(float a){while(a>PI)a-=2*PI;while(a<-PI)a+=2*PI;return a;}
+static float wrap(float a){while(a>URW_PI)a-=2*URW_PI;while(a<-URW_PI)a+=2*URW_PI;return a;}
 static Vector3 vadd(Vector3 a,Vector3 b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
 static Vector3 vmul(Vector3 a,float s){return {a.x*s,a.y*s,a.z*s};}
 static float len2(Vector3 a){return a.x*a.x+a.z*a.z;}
@@ -53,7 +53,7 @@ static void drawLandscape(){
  DrawPlane({0,-0.6f,0},{520,520},Color{65,123,69,255});
  // Distant mountain ridges and rocky outcrops.
  for(int i=0;i<26;i++){
-  float a=2*PI*i/26;float d=170+(i%4)*16;float x=cosf(a)*d,z=sinf(a)*d;
+  float a=2*URW_PI*i/26;float d=170+(i%4)*16;float x=cosf(a)*d,z=sinf(a)*d;
   float h=28+(i%6)*8;DrawCylinder({x,h*0.40f,z},19+(i%4)*3,1.5f,h,7,Color{86,105,112,255});
   DrawSphere({x,h*0.78f,z},20+(i%3)*4,Color{105,124,128,255});
  }
@@ -77,7 +77,7 @@ static void drawLandscape(){
 }
 static void drawTrack(){
  for(int i=0;i<320;i++){
-  float a=2*PI*i/320,b=2*PI*(i+1)/320;Vector3 p=trackPoint((a+b)*0.5f);
+  float a=2*URW_PI*i/320,b=2*URW_PI*(i+1)/320;Vector3 p=trackPoint((a+b)*0.5f);
   Vector3 pa=trackPoint(a),pb=trackPoint(b);float dx=pb.x-pa.x,dz=pb.z-pa.z;
   float seg=sqrtf(dx*dx+dz*dz),yaw=atan2f(dx,dz);
   rlPushMatrix();rlTranslatef(p.x,0,p.z);rlRotatef(yaw*RAD2DEG,0,1,0);
@@ -92,7 +92,7 @@ static void drawTrack(){
  }
  // Safety barriers follow the road's outer edge.
  for(int i=0;i<160;i++){
-  float a=2*PI*i/160;Vector3 p=trackPoint(a,ROAD+2.2f);
+  float a=2*URW_PI*i/160;Vector3 p=trackPoint(a,ROAD+2.2f);
   DrawCubeV({p.x,0.75f,p.z},{1.1f,1.45f,2.8f},(i/5)%2?Color{220,224,228,255}:Color{190,42,43,255});
  }
  // Start / finish gantry.
@@ -192,7 +192,7 @@ static void updatePlayer(float dt){
  if(radial>1.02f){player.speed*=1.0f-(radial>1.22f?1.3f:0.52f)*dt;player.damage=clampf(player.damage+(radial>1.24f?2.0f:0.35f)*dt,0,100);}
  if(radial>1.31f){Vector3 inward=normXZ({-player.p.x,0,-player.p.z});player.p=vadd(player.p,vmul(inward,(radial-1.31f)*12*dt));player.speed*=0.88f;}
  for(auto& c:rivals)collideCars(player,c);
- float angle=trackAngle(player.p);float progress=angle;if(progress<0)progress+=2*PI;
+ float angle=trackAngle(player.p);float progress=angle;if(progress<0)progress+=2*URW_PI;
  if(lastProgress>5.7f&&progress<0.45f){currentLap++;float lap=raceTime-lapStart;if(lap>8&&(bestLap==0||lap<bestLap))bestLap=lap;lapStart=raceTime;if(currentLap>totalLaps)screen=FINISH;}
  lastProgress=progress;
  player.rpm=900+fabsf(player.speed)*1350;
@@ -201,7 +201,7 @@ static void updatePlayer(float dt){
 static void drawMiniMap(){
  if(!showMap)return;
  int x=SW-228,y=SH-218;DrawRectangle(x-8,y-8,210,210,Fade(BLACK,0.68f));
- for(int i=0;i<150;i++){float a=2*PI*i/150;Vector3 p=trackPoint(a);int px=x+95+(int)(p.x/RX*74),py=y+95+(int)(p.z/RZ*74);DrawCircle(px,py,2,Color{171,181,190,255});}
+ for(int i=0;i<150;i++){float a=2*URW_PI*i/150;Vector3 p=trackPoint(a);int px=x+95+(int)(p.x/RX*74),py=y+95+(int)(p.z/RZ*74);DrawCircle(px,py,2,Color{171,181,190,255});}
  auto dot=[&](Vector3 p,Color c,float r){DrawCircle(x+95+p.x/RX*74,y+95+p.z/RZ*74,r,c);};
  for(auto& c:rivals)dot(c.p,c.color,3);dot(player.p,SKYBLUE,5);
  DrawText("TRACK MAP",x+38,y-2,13,WHITE);
